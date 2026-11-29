@@ -6,6 +6,7 @@ import init from '@relate/relate-wasm';
 import reconstructGraph from '../src/graph/reconstructGraph.js';
 import execute from '../src/graph/execute.js';
 import { readAccount, readGroup, readPair } from '../src/graph/queries.js';
+import readNetwork from '../src/graph/network.js';
 import createPractice from '../src/review/practice.js';
 
 await init({ module_or_path: await readFile(new URL('../node_modules/@relate/relate-wasm/relate_bg.wasm', import.meta.url)) });
@@ -90,4 +91,13 @@ test('fresh eligibility is checked at approval and practice boundaries', () => {
   execute(db, "MATCH (a:Account {id:'synthetic-0001'}) SET a.tier='protected'");
   assert.throws(() => state.simulate({token:approved.token}), /evidence changed/);
   execute(db, "MATCH (a:Account {id:'synthetic-0001'}) SET a.tier='dormant'");
+});
+
+test('network view draws every group and every shared pair inside it', () => {
+  const groups = readNetwork(db);
+  assert.deepEqual(groups.map((group) => group.members.length), [40, 25, 15]);
+  assert.deepEqual(groups.map((group) => group.edges.length), [780, 300, 105]);
+  const ids = new Set(groups.flatMap((group) => group.members.map((member) => member.id)));
+  assert.ok(groups.every((group) => group.edges.every(([source, target]) => ids.has(source) && ids.has(target))));
+  assert.equal(groups.flatMap((group) => group.members).filter((member) => member.protected).length, 6);
 });
