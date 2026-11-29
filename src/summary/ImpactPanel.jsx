@@ -17,13 +17,13 @@ export default function ImpactPanel({ report }) {
     <div className="impact-track" aria-hidden="true"><span style={{ width: percent(impact.after, impact.before) }} /><span style={{ width: percent(impact.removed, impact.before) }} /></div>
     <div className="summary-stats">
       <div><strong>{number(impact.removed)}</strong><span>bot accounts removed</span></div>
-      <div><strong>{number(impact.rings)}</strong><span>rings collapsed</span></div>
+      <div><strong>{number(impact.rings)}</strong><span>bot clusters collapsed</span></div>
       <div><strong>{number(impact.pairs)}</strong><span>shared pairs deleted</span></div>
       <div><strong>{number(impact.kept)}</strong><span>protected followers kept</span></div>
     </div>
-    <table className="tier-table"><thead><tr><th>Ring, largest first, as drawn on the network page</th><th>Members</th><th>Removable</th></tr></thead>
+    <table className="tier-table"><thead><tr><th>Bot cluster, largest first, as drawn on the network page</th><th>Members</th><th>Removable</th></tr></thead>
       <tbody>{rings.map((ring) => <tr key={ring.id}>
-        <th scope="row"><Link to="/network">{ring.name}</Link><span className="tier-label">{ring.traits.map((relation) => featureLabels[relation]).join(' and ')}</span></th>
+        <th scope="row"><Link to="/network" search={{ cluster: ring.id }}>{ring.name}</Link><span className="tier-label">{ring.traits.map((relation) => featureLabels[relation]).join(' and ')}</span></th>
         <td>{number(ring.size)}</td><td>{number(ring.removable)}</td>
       </tr>)}</tbody></table>
     <p className="table-note">{simulated ? `Practice run: ${number(simulated)} simulated block${simulated === 1 ? '' : 's'} on ${utc(lastRun)}, real removals 0.` : 'No practice run yet: the numbers above are the analysis result.'} <Link to="/review">Open the review</Link></p>

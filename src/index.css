@@ -250,6 +250,17 @@
   .net-cluster.dimmed { opacity: .16; }
   .net-cluster.selected .net-edge { opacity: .28; }
   .net-hit { fill: transparent; }
+  .net-label { fill: hsl(var(--foreground)); font-size: 15px; font-weight: 600; text-anchor: middle; }
+  .net-label-sub { fill: hsl(var(--muted-foreground)); font-size: 12px; text-anchor: middle; }
+  .net-cluster.selected .net-ring { stroke: hsl(var(--primary)); stroke-dasharray: none; stroke-width: 1.5; }
+  .cluster-list { list-style: none; display: grid; gap: .75rem; margin: 0; padding: 0; }
+  .cluster-card { border: 1px solid hsl(var(--border)); border-radius: .75rem; padding: 1rem; display: grid; gap: .75rem; min-width: 0; }
+  .cluster-card.selected { border-color: hsl(var(--primary)); }
+  .cluster-card.hidden-cluster { opacity: .55; }
+  .cluster-head { display: grid; gap: .25rem; min-height: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+  .cluster-head strong { font-size: 1rem; font-weight: 600; }
+  .cluster-head span { font-size: .875rem; color: hsl(var(--muted-foreground)); }
+  .cluster-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   .summary-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1rem; }
   .summary-stats div { border: 1px solid hsl(var(--border)); border-radius: .75rem; padding: 1rem; }
   .summary-stats strong { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }

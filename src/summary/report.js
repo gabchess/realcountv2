@@ -9,7 +9,7 @@ export default function buildReport(overview, history = []) {
     impact,
     rings: overview.groups.map((group, index) => ({
       id: group.id,
-      name: `Ring ${index + 1}`,
+      name: `Bot cluster ${index + 1}`,
       traits: group.features.slice(0, 2).map((feature) => feature.relation),
       size: group.size,
       removable: group.size - (group.protected ?? 0),
@@ -27,7 +27,7 @@ export function reportText({ impact, rings, simulated }) {
     `Protected accounts kept: ${number(impact.kept)}`,
     `Bot accounts removed: ${number(impact.removed)}`,
     `Followers after removal: ${number(impact.after)} (${percent(impact.removed, impact.before)} fewer)`,
-    `Rings collapsed: ${number(rings.length)}`,
+    `Bot clusters collapsed: ${number(rings.length)}`,
     `Shared pairs deleted: ${number(impact.pairs)}`,
     ...rings.map((ring) => `${ring.name} (${ring.traits.map((relation) => featureLabels[relation]).join(' and ')}): ${number(ring.size)} followers, ${number(ring.removable)} removable`),
     `Practice run: ${number(simulated)} simulated block${simulated === 1 ? '' : 's'}, 0 real removals`,
