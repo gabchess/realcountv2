@@ -5,7 +5,7 @@ export default function useGraphQuery(op, args) {
   const { client, status, generation } = useGraph();
   const [version, setVersion] = useState(0);
   const [state, setState] = useState({ data: undefined, loading: true, error: null });
-  const key = JSON.stringify(args);
+  const key = JSON.stringify(args ?? {});
   useEffect(() => {
     let active = true;
     if (status !== 'ready') return;

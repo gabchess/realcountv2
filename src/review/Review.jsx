@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useGraph } from '@/graph/GraphProvider';
 import useGraphQuery from '@/graph/useGraphQuery';
@@ -23,7 +24,7 @@ export default function Review({ accountId = '' }) {
     catch (failure) { setError({ op, message: failure.message }); }
     finally { setPending(null); }
   }
-  return <div className="page-stack"><div className="page-heading"><h1>Review for practice</h1></div>
+  return <div className="page-stack"><div className="page-heading"><div><h1>Review for practice</h1><p>Approve the accounts the rings surfaced, then run the practice to see the result.</p></div><Button asChild><Link to="/dashboard">See the result<ArrowRight aria-hidden="true" /></Link></Button></div>
     <form className="review-search" onSubmit={(event) => { event.preventDefault(); navigate({ to: '/review', search: input.trim() ? { account: input.trim() } : {} }); }}><label className="field-label">Account ID<input value={input} onChange={(event) => setInput(event.target.value)} maxLength={100} /></label><Button variant="outline" type="submit">Find account</Button>{accountId && <Button variant="ghost" onClick={() => navigate({ to: '/review', search: {} })} type="button">Show all</Button>}</form>
     {message && <p className="notice success-notice" role="status">{message}</p>}
     <QueryState query={query}>{plan && <><section className="panel"><div className="section-heading"><h2>Choose accounts</h2><span>{plan.protected} protected followers excluded</span></div><ReviewList rows={plan.rows} selected={selected} setSelected={setSelected} busy={busy} />

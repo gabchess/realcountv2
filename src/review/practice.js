@@ -12,6 +12,7 @@ export default function createPractice(db) {
   const isEligible = (id) => isReviewEligible(currentAccount(db, id), protectedAccount(db, id));
   function checkToken(token) { const plan = plans.get(token); if (!plan || plan.revision !== revision) throw new Error('The review changed. Reload it and select the accounts again.'); return plan; }
   return {
+    history: () => [...decisions.values()],
     plan({ offset = 0, accountId = '' } = {}) {
       if (!Number.isInteger(offset) || offset < 0 || typeof accountId !== 'string' || accountId.length > 100) throw new Error('Choose a valid review page or account ID.');
       const rows = execute(db, "MATCH (a:Account)-[:FOLLOWS]->(:Me) WITH DISTINCT a WHERE a.tier <> 'healthy' AND ($accountId='' OR a.id=$accountId) RETURN a.id AS id, a.username AS username, a.tier AS tier, a.score AS score, EXISTS { MATCH (a)-[:PROTECTED_BY]->() } AS hasProtection ORDER BY hasProtection, id", { accountId });

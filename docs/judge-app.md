@@ -5,7 +5,6 @@
 Use Node.js 24 or later. From the repository root:
 
 ```shell
-cd judge-app
 npm ci
 npm test
 npm run lint
