@@ -18,17 +18,17 @@ The source keeps the Base44 TanStack Start framework, managed error capture and 
 
 The tests reconstruct the full fixture with Relate WASM and check the saved analysis, live interaction receipts, explicit approval, protection at action boundaries, unchanged follow relationships and isolated practice state. CI runs the same install, test, lint and build commands.
 
-The browser app loads the exported [`graph-fixture.json`](../judge-app/public/graph-fixture.json). The fictional native graph in [`data/realcount-demo.rl`](../data/realcount-demo.rl) is the source of record. Its SHA256 is `50eb8d7f8b9ef25f69b2f1e48870275188b3e3d246a4d3fd75615ba0725f3695`.
+The browser app loads the exported [`graph-fixture.json`](../public/graph-fixture.json). The fictional native graph in [`data/realcount-demo.rl`](../data/realcount-demo.rl) is the source of record. Its SHA256 is `50eb8d7f8b9ef25f69b2f1e48870275188b3e3d246a4d3fd75615ba0725f3695`.
 
 ## Regenerate the browser fixture
 
 Complete the Python setup in the [README](../README.md). Run these commands from the repository root in PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/export_judge_graph.py data/realcount-demo.rl judge-app/public/graph-fixture.json
+.\.venv\Scripts\python.exe scripts/export_judge_graph.py data/realcount-demo.rl public/graph-fixture.json
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_judge_export.py
 Get-FileHash data/realcount-demo.rl -Algorithm SHA256
-Get-FileHash judge-app/public/graph-fixture.json -Algorithm SHA256
+Get-FileHash public/graph-fixture.json -Algorithm SHA256
 ```
 
 The exporter reads a temporary copy of the native file. It writes 6,286 nodes and 14,502 relationships, including their properties and endpoint IDs. The JSON also records the native version and property types, so the browser can restore floats such as `1.0`.
