@@ -213,3 +213,13 @@
   .pair-paths::before { left: 3.5%; } .pair-paths::after { right: 3.5%; }
   .review-row { flex-wrap: wrap; }
 }
+@media (max-width:30rem) {
+  .tier-table,.tier-table tbody { display: block; }
+  .tier-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tier-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); border-top: 1px solid hsl(var(--border)); padding-block: 1rem; }
+  .tier-table tbody th { grid-column: 1 / -1; width: auto; text-align: left; padding: 0 0 .75rem; border: 0; }
+  .tier-table td { border: 0; padding: 0; text-align: left; }
+  .tier-table td::before { display: block; font-size: .75rem; color: hsl(var(--muted-foreground)); }
+  .tier-table td:nth-child(2)::before { content: 'Followers'; }
+  .tier-table td:nth-child(3)::before { content: 'Share'; }
+}
