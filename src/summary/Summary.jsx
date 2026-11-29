@@ -12,7 +12,7 @@ import ImpactPanel from './ImpactPanel';
 export default function Summary() {
   const query = useGraphQuery('summary');
   const data = query.data;
-  const report = data ? buildReport(data.overview, data.history) : null;
+  const report = data ? buildReport(data.overview, data.impact, data.history) : null;
   return <QueryState query={query}>{data && <div className="page-stack">
     <div className="page-heading"><div><h1>The result</h1><p>What removing the accounts behind the rings changes, measured on <time dateTime={data.overview.referenceTime}>{utc(data.overview.referenceTime)}</time>.</p></div><Button asChild><Link to="/network">Back to the clusters<ArrowRight aria-hidden="true" /></Link></Button></div>
     <ImpactPanel report={report} />

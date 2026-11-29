@@ -1,8 +1,9 @@
 import importGraph from './importGraph';
-import readOverview from './overview';
+import readOverview, { readRemovalGraph } from './overview';
 import { readGroup, readAccount, readPair } from './queries';
 import createPractice from '../review/practice';
 import readNetwork from './network';
+import removalImpact from '../summary/impact';
 
 let graph;
 let practice;
@@ -18,8 +19,10 @@ self.onmessage = async ({ data }) => {
     else if (data.op === 'account' && graph) result = readAccount(graph.db, data.args.id);
     else if (data.op === 'pair' && graph) result = readPair(graph.db, data.args.id, data.args.peer);
     else if (data.op === 'network' && graph) result = readNetwork(graph.db);
-    else if (data.op === 'summary' && practice) result = { overview: readOverview(graph.db), history: practice.history() };
-    else if (data.op === 'review' && practice) result = practice.plan(data.args);
+    else if (data.op === 'summary' && practice) {
+      const overview = readOverview(graph.db);
+      result = { overview, impact: removalImpact(overview, readRemovalGraph(graph.db)), history: practice.history() };
+    } else if (data.op === 'review' && practice) result = practice.plan(data.args);
     else if (data.op === 'approve' && practice) result = practice.approve(data.args);
     else if (data.op === 'simulate' && practice) result = practice.simulate(data.args);
     else throw new Error('This graph action is unavailable.');

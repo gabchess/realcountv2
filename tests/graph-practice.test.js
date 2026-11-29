@@ -7,8 +7,9 @@ import reconstructGraph from '../src/graph/reconstructGraph.js';
 import execute from '../src/graph/execute.js';
 import { readAccount, readGroup, readPair } from '../src/graph/queries.js';
 import readNetwork from '../src/graph/network.js';
-import readOverview from '../src/graph/overview.js';
+import readOverview, { readRemovalGraph } from '../src/graph/overview.js';
 import removalImpact from '../src/summary/impact.js';
+import buildReport, { reportText } from '../src/summary/report.js';
 import createPractice from '../src/review/practice.js';
 
 await init({ module_or_path: await readFile(new URL('../node_modules/@relate/relate-wasm/relate_bg.wasm', import.meta.url)) });
@@ -107,9 +108,25 @@ test('network view draws every group and every shared pair inside it', () => {
 });
 
 test('removal impact counts only unprotected ring accounts', () => {
-  const impact = removalImpact(readOverview(db));
+  const overview = readOverview(db);
+  const impact = removalImpact(overview, readRemovalGraph(db));
   assert.deepEqual(
     { identified: impact.identified, removed: impact.removed, kept: impact.kept, rings: impact.rings, pairs: impact.pairs, before: impact.before, after: impact.after },
-    { identified: 80, removed: 74, kept: 6, rings: 3, pairs: 1185, before: 2000, after: 1926 },
+    { identified: 80, removed: 74, kept: 6, rings: 2, pairs: 1170, before: 2000, after: 1926 },
   );
+  const text = reportText(buildReport(overview, impact));
+  assert.match(text, /^Bot clusters collapsed: 2$/m);
+  assert.match(text, /^Shared pairs deleted: 1,170$/m);
+});
+
+test('a ring collapses when its surviving members are no longer biconnected', () => {
+  const overview = { covered: 6, groupProtected: 5, followers: 6, groups: [{ id: 'ring', size: 6 }] };
+  const members = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, ring: 'ring', protected: id !== 'f' }));
+  const edges = (sequence) => Array.from(sequence.slice(1), (target, i) => ({ source: sequence[i], target }));
+  const brokenCycle = removalImpact(overview, { members, pairs: edges('abcdefa') });
+  assert.equal(brokenCycle.rings, 1);
+  assert.equal(brokenCycle.pairs, 2);
+  const survivingCycle = removalImpact(overview, { members, pairs: [...edges('abcdefa'), ...edges('ea')] });
+  assert.equal(survivingCycle.rings, 0);
+  assert.equal(survivingCycle.pairs, 2);
 });
