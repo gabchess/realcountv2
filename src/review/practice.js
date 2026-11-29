@@ -1,5 +1,5 @@
-import execute from '../graph/execute';
-import { currentAccount, protectedAccount } from '../graph/queries';
+import execute from '../graph/execute.js';
+import { currentAccount, protectedAccount } from '../graph/queries.js';
 
 export default function createPractice(db) {
   const decisions = new Map();

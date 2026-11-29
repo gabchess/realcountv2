@@ -1,4 +1,4 @@
-import execute from './execute';
+import execute from './execute.js';
 
 export function readGroups(db) {
   return execute(db, 'MATCH (a:Account)-[:FOLLOWS]->(:Me) WITH DISTINCT a MATCH (a)-[:MEMBER_OF]->(r:Ring) RETURN r.id AS id, count(DISTINCT a) AS size, r.pair_count AS pairs, r.support AS support ORDER BY size DESC, id').map((group) => ({ ...group, features: JSON.parse(group.support) }));

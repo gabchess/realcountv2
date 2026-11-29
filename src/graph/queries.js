@@ -1,4 +1,4 @@
-import execute from './execute';
+import execute from './execute.js';
 
 export const currentAccount = (db, id) => execute(db, 'MATCH (a:Account {id:$id})-[:FOLLOWS]->(:Me) RETURN DISTINCT properties(a) AS account', { id })[0]?.account;
 export const protectedAccount = (db, id) => execute(db, 'MATCH (a:Account {id:$id})-[:PROTECTED_BY]->() RETURN count(*) AS n', { id })[0].n > 0;
