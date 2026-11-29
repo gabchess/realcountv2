@@ -1,0 +1,15 @@
+import { Link } from '@tanstack/react-router';
+import useGraphQuery from '@/graph/useGraphQuery';
+import QueryState from '@/components/QueryState';
+import FeatureTable from './FeatureTable';
+import { tierLabels, number } from '@/followers/labels';
+
+export default function GroupDetails({ id }) {
+  const query = useGraphQuery('group', { id });
+  const group = query.data;
+  return <QueryState query={query} empty="Group not found">{group && <div className="page-stack"><Link to="/groups" className="back-link">Back to groups</Link><div className="page-heading"><div><h1>{group.size} look-alike followers</h1><p>{number(group.pair_count)} qualifying pairs</p></div></div>
+    <section className="panel"><h2>Shared feature evidence</h2><FeatureTable features={group.features} pairs /><p className="table-note">The recorded batch is a fictional observation bucket.</p></section>
+    <section className="panel"><h2>Group members</h2><div className="member-list">{group.members.map((account) => <div className="member-row" key={account.id}><Link to="/followers/$accountId" params={{ accountId: account.id }} search={{ group: id }}><strong>{account.id}</strong><span>@{account.username}</span></Link><span className={account.tier === 'protected' ? 'protected-badge' : 'tier-label'}>{tierLabels[account.tier]}</span><span>{account.score} profile points</span></div>)}</div></section>
+    <details className="panel"><summary>Group method</summary><p>Each pair shares at least two feature families. Removing one member leaves the group connected.</p><code className="break-all">{group.id}</code></details>
+  </div>}</QueryState>;
+}
