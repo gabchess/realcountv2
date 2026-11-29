@@ -1,6 +1,6 @@
 # RealCount design
 
-RealCount lets visitors inspect fictional follower evidence and practice an individual account review. Each page has one primary action. Navigation and evidence links stay available through loading, empty and error states.
+RealCount lets visitors inspect fictional follower evidence and practice an individual account review. Each page has one primary action. Navigation stays available through loading, empty and error states.
 
 ## Layout
 
