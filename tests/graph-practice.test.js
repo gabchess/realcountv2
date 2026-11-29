@@ -100,4 +100,6 @@ test('network view draws every group and every shared pair inside it', () => {
   const ids = new Set(groups.flatMap((group) => group.members.map((member) => member.id)));
   assert.ok(groups.every((group) => group.edges.every(([source, target]) => ids.has(source) && ids.has(target))));
   assert.equal(groups.flatMap((group) => group.members).filter((member) => member.protected).length, 6);
+  assert.ok(groups.every((group) => group.features.length >= 2));
+  assert.ok(groups.every((group) => group.features.every((feature) => feature.relation && feature.value && feature.pair_count > 0)));
 });

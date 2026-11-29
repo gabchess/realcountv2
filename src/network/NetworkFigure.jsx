@@ -11,24 +11,31 @@ function positions(members, cx, cy, r) {
   });
 }
 
-export default function NetworkFigure({ groups }) {
-  const radii = groups.map((group) => radiusFor(group.members.length));
-  const span = radii.reduce((total, r) => total + 2 * r, 0) + GAP * (groups.length - 1);
+export default function NetworkFigure({ groups, hidden = new Set(), selected = null, onSelect }) {
+  const visible = groups.filter((group) => !hidden.has(group.id));
+  if (!visible.length) return <figure className="network-figure"><p className="table-note">All rings are hidden. Use Show all rings to bring them back.</p></figure>;
+  const radii = visible.map((group) => radiusFor(group.members.length));
+  const span = radii.reduce((total, r) => total + 2 * r, 0) + GAP * (visible.length - 1);
   const scale = Math.min(1, (WIDTH - 80) / span);
   let cursor = (WIDTH - span * scale) / 2;
-  const clusters = groups.map((group, index) => {
+  const clusters = visible.map((group, index) => {
     const r = radii[index] * scale;
     const cluster = { group, cx: cursor + r, cy: HEIGHT / 2, r };
     cursor += 2 * r + GAP * scale;
     return cluster;
   });
-  const summary = groups.map((group) => `${group.members.length} followers with ${group.edges.length} pairs`).join(', ');
+  const summary = visible.map((group) => `${group.members.length} followers with ${group.edges.length} pairs`).join(', ');
   return <figure className="network-figure">
-    <svg className="network-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Three look-alike groups: ${summary}.`}>
+    <svg className="network-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${visible.length} look-alike rings: ${summary}.`}>
       {clusters.map(({ group, cx, cy, r }) => {
         const nodes = positions(group.members, cx, cy, r);
         const byId = new Map(nodes.map((node) => [node.id, node]));
-        return <g key={group.id}>
+        const state = selected === group.id ? 'selected' : selected ? 'dimmed' : '';
+        return <g key={group.id} className={`net-cluster ${state}`.trim()} tabIndex={0} role="button" aria-pressed={selected === group.id}
+          aria-label={`Ring of ${group.members.length} followers, ${group.edges.length} pairs`}
+          onClick={() => onSelect(group.id)}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(group.id); } }}>
+          <circle cx={cx} cy={cy} r={r} className="net-hit" />
           <circle cx={cx} cy={cy} r={r} className="net-ring" />
           {group.edges.map(([source, target]) => {
             const from = byId.get(source);
@@ -39,6 +46,6 @@ export default function NetworkFigure({ groups }) {
         </g>;
       })}
     </svg>
-    <figcaption>Each dot is a follower and each line joins two followers that share at least two kinds of profile details. Green dots are protected followers inside the group.</figcaption>
+    <figcaption>Each dot is a follower and each line joins two followers that share at least two kinds of profile details. Select a ring to read the traits it shares. Green dots are protected followers inside the group.</figcaption>
   </figure>;
 }
