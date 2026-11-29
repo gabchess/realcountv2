@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useGraph } from '@/graph/GraphProvider';
 
-const pages = [['/', 'Overview'], ['/dashboard', 'Summary'], ['/groups', 'Groups'], ['/network', 'Network'], ['/review', 'Review']];
+const pages = [['/', 'Overview'], ['/dashboard', 'Dashboard'], ['/groups', 'Groups'], ['/network', 'Network'], ['/review', 'Review']];
 export default function AppHeader() {
   const { reset, status } = useGraph();
   return <header className="app-header"><div className="container header-row">

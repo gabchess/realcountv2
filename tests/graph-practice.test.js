@@ -7,6 +7,8 @@ import reconstructGraph from '../src/graph/reconstructGraph.js';
 import execute from '../src/graph/execute.js';
 import { readAccount, readGroup, readPair } from '../src/graph/queries.js';
 import readNetwork from '../src/graph/network.js';
+import readOverview from '../src/graph/overview.js';
+import removalImpact from '../src/summary/impact.js';
 import createPractice from '../src/review/practice.js';
 
 await init({ module_or_path: await readFile(new URL('../node_modules/@relate/relate-wasm/relate_bg.wasm', import.meta.url)) });
@@ -102,4 +104,12 @@ test('network view draws every group and every shared pair inside it', () => {
   assert.equal(groups.flatMap((group) => group.members).filter((member) => member.protected).length, 6);
   assert.ok(groups.every((group) => group.features.length >= 2));
   assert.ok(groups.every((group) => group.features.every((feature) => feature.relation && feature.value && feature.pair_count > 0)));
+});
+
+test('removal impact counts only unprotected ring accounts', () => {
+  const impact = removalImpact(readOverview(db));
+  assert.deepEqual(
+    { identified: impact.identified, removed: impact.removed, kept: impact.kept, rings: impact.rings, pairs: impact.pairs, before: impact.before, after: impact.after },
+    { identified: 80, removed: 74, kept: 6, rings: 3, pairs: 1185, before: 2000, after: 1926 },
+  );
 });
