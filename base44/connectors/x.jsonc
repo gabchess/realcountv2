@@ -1,0 +1,10 @@
+{
+  "type": "x",
+  "scopes": [
+    "tweet.read",
+    "users.read",
+    "bookmark.read",
+    "like.read",
+    "offline.access"
+  ]
+}
