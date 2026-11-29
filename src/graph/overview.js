@@ -5,6 +5,12 @@ export function readGroups(db) {
   return execute(db, 'MATCH (a:Account)-[:FOLLOWS]->(:Me) WITH DISTINCT a MATCH (a)-[:MEMBER_OF]->(r:Ring) RETURN r.id AS id, count(DISTINCT a) AS size, r.pair_count AS pairs, r.support AS support ORDER BY size DESC, id').map((group) => ({ ...group, features: JSON.parse(group.support), protected: protectedByRing.get(group.id) ?? 0 }));
 }
 
+export function readRemovalGraph(db) {
+  const members = execute(db, 'MATCH (a:Account)-[:FOLLOWS]->(:Me) WITH DISTINCT a MATCH (a)-[:MEMBER_OF]->(r:Ring) RETURN a.id AS id, r.id AS ring, EXISTS { MATCH (a)-[:PROTECTED_BY]->() } AS protected');
+  const pairs = execute(db, 'MATCH (a:Account)-[:FOLLOWS]->(:Me) WITH DISTINCT a MATCH (a)-[:LOOKS_LIKE]->(b:Account) WHERE EXISTS { MATCH (b)-[:FOLLOWS]->(:Me) } RETURN DISTINCT a.id AS source, b.id AS target');
+  return { members, pairs };
+}
+
 export default function readOverview(db) {
   const followers = execute(db, 'MATCH (a:Account)-[:FOLLOWS]->(:Me) RETURN count(DISTINCT a) AS n')[0].n;
   const tiers = execute(db, 'MATCH (a:Account)-[:FOLLOWS]->(:Me) WITH DISTINCT a RETURN a.tier AS tier, count(a) AS count ORDER BY count DESC');

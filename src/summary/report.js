@@ -1,9 +1,7 @@
-import removalImpact from './impact.js';
 import { number, percent } from '../followers/labels.js';
 import { featureLabels } from '../groups/featureLabels.js';
 
-export default function buildReport(overview, history = []) {
-  const impact = removalImpact(overview);
+export default function buildReport(overview, impact, history = []) {
   const simulated = history.filter((row) => row.status === 'simulated');
   return {
     impact,
@@ -27,7 +25,7 @@ export function reportText({ impact, rings, simulated }) {
     `Protected accounts kept: ${number(impact.kept)}`,
     `Bot accounts removed: ${number(impact.removed)}`,
     `Followers after removal: ${number(impact.after)} (${percent(impact.removed, impact.before)} fewer)`,
-    `Bot clusters collapsed: ${number(rings.length)}`,
+    `Bot clusters collapsed: ${number(impact.rings)}`,
     `Shared pairs deleted: ${number(impact.pairs)}`,
     ...rings.map((ring) => `${ring.name} (${ring.traits.map((relation) => featureLabels[relation]).join(' and ')}): ${number(ring.size)} followers, ${number(ring.removable)} removable`),
     `Practice run: ${number(simulated)} simulated block${simulated === 1 ? '' : 's'}, 0 real removals`,
