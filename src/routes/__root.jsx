@@ -16,7 +16,6 @@ export const Route = createRootRoute({
       { title: "RealCount" },
       { name: "description", content: "Explore shared profile features and interactions in a fictional follower graph." },
     ],
-    // No icon link: the platform adds the app's logo when serving.
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
