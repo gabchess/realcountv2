@@ -168,6 +168,7 @@
   .protected-badge { color: hsl(var(--protected)); background: hsl(var(--protected-bg)); padding: .25rem .5rem; border-radius: 999px; font-size: .875rem; width: fit-content; display: inline-flex; align-items: center; gap: .375rem; }
   .protected-badge svg { width: 1rem; height: 1rem; }
   .tier-label { font-size: .875rem; color: hsl(var(--muted-foreground)); }
+  .tier-table th .tier-label { display: block; font-weight: 400; }
   .protection-panel { background: hsl(var(--protected-bg)); }
   .protection-panel h2,.protection-label,.protected-text { color: hsl(var(--protected)) !important; }
   .protection-label { font-weight: 600; }

@@ -4,7 +4,7 @@ Relate 1.4.0 serves the bundled synthetic graph over local stdio. Schema inspect
 
 ## Validate the file
 
-Install [RealCount](../README.md#setup-and-run) and the [official Relate CLI](synthetic-store.md#inspect-with-cypher). From the repository root in PowerShell, select the committed demo and run the read-only report.
+Install [RealCount](../README.md#run-the-analysis-toolkit) and the [official Relate CLI](synthetic-store.md#inspect-with-cypher). From the repository root in PowerShell, select the committed demo and run the read-only report.
 
 ```powershell
 $database = (Resolve-Path -LiteralPath 'data/realcount-demo.rl').Path
