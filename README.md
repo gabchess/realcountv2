@@ -51,7 +51,7 @@ memory. The Base44 plugin warns that its backend is unconfigured locally, which 
 
 ```shell
 python -m venv .venv && . .venv/bin/activate
-pip install -e .[dev]
+pip install -e ".[dev,ui]"
 realcount demo --database data/realcount-demo.rl     # build or reuse the synthetic graph
 realcount report --database data/realcount-demo.rl   # follower tiers, rings, protection
 pytest

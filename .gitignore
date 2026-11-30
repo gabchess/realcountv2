@@ -30,3 +30,21 @@ src/routeTree.gen.ts
 
 # Local link to a Base44 app, written by `base44 link`
 base44/.app.jsonc
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+
+# local graph stores and private live files
+*.pem
+*.key
+data/live/
+*.lease
+*.lock
+.realcount-*/
+*.rl
+!data/realcount-demo.rl

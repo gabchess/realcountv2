@@ -8,13 +8,13 @@ Working pages: `/` overview, `/followers/:id`, `/groups`, `/groups/:id`, `/netwo
 
 ## One repository
 `gabchess/realcountv2` holds both halves at the repository root: the browser demo in `src/` and the
-Python analysis toolkit in `realcount/`, `queries/`, `prompts/`, `docs/` and `data/`. The older
-`gabchess/realcount` repository still carries the retired `judge-app/` copy of the app and is kept
-only for history; nothing here depends on it.
+Python analysis toolkit in `realcount/`, `queries/`, `prompts/`, `scripts/`, `tests/`, `docs/` and
+`data/`. `gabchess/realcount` is retired and kept only for history; nothing here depends on it.
 
-The app and the repo are the same tree, so a change lands in one place. `.github/workflows/` is the
-one gap: writing workflow files needs the GitHub `workflow` scope, which the connection does not
-have, so `synthetic-audit.yml` still has to be added by hand or with that scope granted.
+The app and the repo are the same tree, so a change lands in one place. CI lives in
+`.github/workflows/`: `app.yml` runs the browser tests, lint and build; `synthetic-audit.yml` runs the
+Python report and `pytest`. `.githooks/pre-commit` runs gitleaks; enable it with
+`git config core.hooksPath .githooks`.
 
 ## MCP
 `base44/mcp/config.json` is `{"auth": "oauth"}`. OAuth mode, opt-out exposure. Because the app has no
