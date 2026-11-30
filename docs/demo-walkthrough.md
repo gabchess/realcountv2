@@ -1,6 +1,6 @@
 # Follow a follower through the demo
 
-Open the dashboard from [Setup and run](../README.md#run-the-analysis-toolkit). The **Synthetic demo** badge identifies the fictional accounts. All observations use the audit time shown on screen.
+Install the toolkit from [Run the analysis toolkit](../README.md#run-the-analysis-toolkit), then open the dashboard with `realcount ui --database data/realcount-demo.rl` (see [Dashboard options](synthetic-store.md#dashboard-options)). The **Synthetic demo** badge identifies the fictional accounts. All observations use the audit time shown on screen.
 
 ## Read the count
 
