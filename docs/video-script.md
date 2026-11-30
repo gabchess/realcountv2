@@ -20,7 +20,7 @@ The video runs 1 minute 55 seconds, inside the 2 minute limit. It records the br
 | 0:45 to 1:05 | **Groups**, **Open largest group**, then **Inspect synthetic-0461**. Scroll to **Protection**. | This is one of the protected followers. It looks like every other bot in its cluster, but it replied to, reposted and liked the creator's posts four times. Those interactions are relationships in the graph, so RealCount keeps this follower out of any removal. |
 | 1:05 to 1:25 | **Review**. Select `synthetic-0001`, choose **Approve selected for practice**, then **Run practice**. | Removal starts with a person. You approve accounts one at a time and run a practice. The practice records a simulated block and unblock. Real removals stay at 0, and the follow relationships do not change. |
 | 1:25 to 1:45 | **Result**. Hold on the before and after figures. | This page projects removing every unprotected account in the clusters, whatever the practice covered: 2,000 followers today and 1,926 after, 74 fewer. Two clusters collapse and 1,170 shared pairs go with them. The 6 protected followers stay. The whole graph runs in this browser tab, on Relate compiled to WebAssembly. |
-| 1:45 to 1:55 | **Result**. Hold, then fade out. | Coming soon: RealCount will remove these bots and followers silent for over 90 days for you, so your follower count is real people. |
+| 1:45 to 1:55 | **Result**. Hold, then fade out. | Coming soon: RealCount will make these bots and followers silent for over 90 days unfollow you, so your reach grows. |
 
 ## What to say if you have more time
 
