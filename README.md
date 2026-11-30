@@ -63,7 +63,7 @@ does not.
 ## Documentation
 
 - `docs/judge-app.md`: how the browser app is built and tested
-- `docs/video-script.md`: the 1 minute 45 second demo video script for the browser app
+- `docs/video-script.md`: the 1 minute 55 second demo video script for the browser app
 - `docs/demo-walkthrough.md`: one follower traced through the Python dashboard
 - `docs/follower-review.md`, `docs/follower-evidence.md`: how a follower is scored and grouped
 - `docs/live-mode.md`: running against a real account
