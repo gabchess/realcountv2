@@ -1,6 +1,6 @@
 # Follow a follower through the demo
 
-Open the dashboard from [Setup and run](../README.md#setup-and-run). The **Synthetic demo** badge identifies the fictional accounts. All observations use the audit time shown on screen.
+Open the dashboard from [Setup and run](../README.md#run-the-analysis-toolkit). The **Synthetic demo** badge identifies the fictional accounts. All observations use the audit time shown on screen.
 
 ## Read the count
 

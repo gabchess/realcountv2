@@ -113,7 +113,7 @@ relate -d data/realcount-demo.rl --read-only --mode jsonl "MATCH (:Account {id:'
 
 ## Development
 
-Install the test and dashboard extras in the virtual environment created during [setup](../README.md#setup-and-run). Run the full suite from the repository root.
+Install the test and dashboard extras in the virtual environment created during [setup](../README.md#run-the-analysis-toolkit). Run the full suite from the repository root.
 
 **Windows PowerShell**
 
