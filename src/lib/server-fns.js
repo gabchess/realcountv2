@@ -27,15 +27,16 @@ const FollowerInput = z.object({
   source: z.string().max(80).optional(),
 });
 
+const ACTIVE = { removed: false };
+
 export const followerStats = createServerFn({ method: "GET" }).middleware([requireUser]).handler(async ({ context }) => {
   const entity = context.getBase44().entities.Follower;
-  const [tiers, bands, total, removed] = await Promise.all([
-    entity.aggregate({ groupBy: "tier" }),
-    entity.aggregate({ groupBy: "band" }),
-    entity.count({}),
-    entity.count({ removed: true }),
+  const [tiers, bands, total] = await Promise.all([
+    entity.aggregate({ query: ACTIVE, groupBy: "tier" }),
+    entity.aggregate({ query: ACTIVE, groupBy: "band" }),
+    entity.count(ACTIVE),
   ]);
-  return { tiers: tiers.rows, bands: bands.rows, total, removed };
+  return { tiers: tiers.rows, bands: bands.rows, total };
 });
 
 export const listFollowers = createServerFn({ method: "GET" })
@@ -49,9 +50,8 @@ export const listFollowers = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data, context }) => {
-    const query = {};
+    const query = { removed: false };
     if (data.tier) query.tier = data.tier;
-    if (typeof data.removed === "boolean") query.removed = data.removed;
     const options = { sort: "-score", limit: data.limit ?? 50 };
     if (data.cursor) options.cursor = data.cursor;
     return context.getBase44().entities.Follower.filter(query, options);

@@ -3,48 +3,43 @@ import { useServerFn } from '@tanstack/react-start';
 import { Button } from '@/components/ui/button';
 import { followerStats, listFollowers, markRemoved } from '@/lib/server-fns';
 import ImportPanel from './ImportPanel';
-import SummaryCards from './SummaryCards';
-import BandTable from './BandTable';
-import FollowerTable from './FollowerTable';
+import SummaryMetrics from './SummaryMetrics';
+import ClusterList from './ClusterList';
+import BotAccounts from './BotAccounts';
 
-const FILTERS = [
-  ['', 'All'],
-  ['likely_bot', 'Likely bots'],
-  ['possible_bot', 'Possible bots'],
-  ['unlikely_bot', 'Unlikely bots'],
-];
+const countOf = (rows, key) => rows.find((row) => row.tier === key)?.count ?? 0;
 
 export default function OverviewPage() {
   const statsFn = useServerFn(followerStats);
   const pageFn = useServerFn(listFollowers);
   const markFn = useServerFn(markRemoved);
   const [stats, setStats] = useState(null);
-  const [rows, setRows] = useState([]);
+  const [bots, setBots] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [hasMore, setHasMore] = useState(false);
-  const [tier, setTier] = useState('');
   const [busy, setBusy] = useState(true);
+  const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [importing, setImporting] = useState(false);
 
-  const loadRows = async (nextTier, from = null) => {
-    const data = { limit: 50 };
-    if (nextTier) data.tier = nextTier;
+  const loadBots = async (from = null) => {
+    const data = { tier: 'likely_bot', limit: 100 };
     if (from) data.cursor = from;
     const page = await pageFn({ data });
-    setRows((current) => (from ? [...current, ...page.items] : page.items));
+    setBots((current) => (from ? [...current, ...page.items] : page.items));
     setCursor(page.next_cursor ?? null);
     setHasMore(Boolean(page.has_more));
   };
 
-  const refresh = async (nextTier = tier) => {
+  const refresh = async () => {
     setBusy(true);
     try {
       const next = await statsFn();
       setStats(next);
-      if (next.total) await loadRows(nextTier);
+      if (next.total) await loadBots();
       else {
-        setRows([]);
+        setBots([]);
         setCursor(null);
         setHasMore(false);
       }
@@ -60,22 +55,17 @@ export default function OverviewPage() {
     refresh();
   }, []);
 
-  const choose = async (value) => {
-    setTier(value);
-    setBusy(true);
+  const unfollow = async (item) => {
+    setBusyId(item.id);
+    setNotice('');
     try {
-      await loadRows(value);
-    } catch (cause) {
-      setError(cause?.message ?? 'That filter failed.');
+      await markFn({ data: { id: item.id, removed: true } });
+      setBots((current) => current.filter((row) => row.id !== item.id));
+      setStats(await statsFn());
+      setNotice(`Removed @${item.username}.`);
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
-  };
-
-  const mark = async (id, removed) => {
-    setRows((current) => current.map((row) => (row.id === id ? { ...row, removed } : row)));
-    await markFn({ data: { id, removed } });
-    setStats(await statsFn());
   };
 
   if (busy && !stats) return <section className="panel" role="status">Reading your follower list...</section>;
@@ -84,27 +74,24 @@ export default function OverviewPage() {
   }
 
   const empty = !stats || stats.total === 0;
+  const likely = stats ? countOf(stats.tiers, 'likely_bot') : 0;
   return <div className="page-stack">
     <div className="page-heading">
       <div>
         <h1>Your followers</h1>
-        <p>Each account is scored on how active it is and on whether it has any tie to your network.</p>
+        <p>Scored on activity and on whether the account has any tie to your network.</p>
       </div>
       {!empty && <Button variant="outline" onClick={() => setImporting((open) => !open)}>{importing ? 'Close import' : 'Replace my list'}</Button>}
     </div>
     {(empty || importing) && <ImportPanel compact={!empty} onImported={() => { setImporting(false); refresh(); }} />}
     {!empty && <>
-      <SummaryCards stats={stats} />
-      <BandTable bands={stats.bands} total={stats.total} />
+      <SummaryMetrics total={stats.total} bots={likely} />
+      <ClusterList bands={stats.bands} total={stats.total} />
       <section className="panel page-stack">
-        <div className="ring-tools">
-          <div className="cluster-actions" role="group" aria-label="Filter followers">
-            {FILTERS.map(([value, label]) => <Button key={label} variant={tier === value ? 'default' : 'outline'} onClick={() => choose(value)}>{label}</Button>)}
-          </div>
-          <span className="table-note">{rows.length} shown</span>
-        </div>
-        <FollowerTable items={rows} onMark={mark} />
-        {hasMore && <Button variant="outline" onClick={() => loadRows(tier, cursor)} disabled={busy}>Load more</Button>}
+        <div className="section-heading"><h2>Flagged accounts</h2><span>{bots.length} shown</span></div>
+        <BotAccounts items={bots} onUnfollow={unfollow} busyId={busyId} />
+        {hasMore && <Button variant="outline" onClick={() => loadBots(cursor)} disabled={busy}>Load more</Button>}
+        {notice && <p className="table-note" role="status">{notice}</p>}
       </section>
     </>}
   </div>;
