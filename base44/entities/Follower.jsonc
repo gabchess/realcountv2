@@ -1,0 +1,146 @@
+{
+  "name": "Follower",
+  "type": "object",
+  "properties": {
+    "username": {
+      "type": "string",
+      "description": "X handle without the @"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "external_id": {
+      "type": "string"
+    },
+    "bio": {
+      "type": "string"
+    },
+    "account_created_at": {
+      "type": "string"
+    },
+    "followers": {
+      "type": "number"
+    },
+    "following": {
+      "type": "number"
+    },
+    "posts": {
+      "type": "number"
+    },
+    "last_post_at": {
+      "type": "string"
+    },
+    "default_avatar": {
+      "type": "boolean"
+    },
+    "in_network": {
+      "type": "boolean",
+      "description": "True when the account is followed by someone you follow, or follows someone you follow"
+    },
+    "activity": {
+      "type": "string",
+      "enum": [
+        "active",
+        "dormant",
+        "never_posted",
+        "unknown"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "red",
+        "gray"
+      ]
+    },
+    "network": {
+      "type": "string",
+      "enum": [
+        "inside",
+        "outside",
+        "unknown"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray"
+      ]
+    },
+    "band": {
+      "type": "string",
+      "description": "network:activity, for grouping counts"
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "likely_bot",
+        "possible_bot",
+        "unlikely_bot"
+      ],
+      "enumColors": [
+        "red",
+        "yellow",
+        "green"
+      ]
+    },
+    "score": {
+      "type": "number"
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "removed": {
+      "type": "boolean",
+      "default": false
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "username"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -14,7 +14,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "RealCount" },
-      { name: "description", content: "Explore shared profile features and interactions in a fictional follower graph." },
+      { name: "description", content: "Your X followers, scored for likely bot behaviour by activity and network ties." },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
