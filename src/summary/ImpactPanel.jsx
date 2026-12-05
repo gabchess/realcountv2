@@ -7,7 +7,7 @@ import CopySummary from './CopySummary';
 export default function ImpactPanel({ report }) {
   const { impact, rings, simulated, lastRun } = report;
   return <section className="panel page-stack">
-    <div className="section-heading"><div><h2>Removal summary</h2><p>{number(impact.removed)} of the {number(impact.identified)} accounts inside look-alike rings carry no protection, so a removal takes them and their shared connections with them.</p></div><CopySummary report={report} /></div>
+    <div className="section-heading"><div><h2>Removal summary</h2><p>{number(impact.removed)} of the {number(impact.identified)} accounts inside bot clusters carry no protection, so a removal takes them and their shared connections with them.</p></div><CopySummary report={report} /></div>
     <div className="impact-figure">
       <div><strong>{number(impact.before)}</strong><span className="count-label">followers today</span></div>
       <ArrowRight className="impact-arrow" aria-hidden="true" />

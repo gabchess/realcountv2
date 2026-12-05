@@ -3,9 +3,9 @@ import { number, percent, tierLabels } from '@/followers/labels';
 export default function SummaryStats({ overview }) {
   const cards = [
     ['current followers', overview.followers],
-    ['in look-alike groups', overview.covered],
-    ['protected inside groups', overview.groupProtected],
-    ['look-alike groups', overview.groups.length],
+    ['in bot clusters', overview.covered],
+    ['protected inside clusters', overview.groupProtected],
+    ['bot clusters found', overview.groups.length],
   ];
   return <section className="panel page-stack">
     <div className="summary-stats">{cards.map(([label, value]) => <div key={label}><strong>{number(value)}</strong><span>{label}</span></div>)}</div>

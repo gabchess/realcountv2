@@ -21,7 +21,7 @@ export function reportText({ impact, rings, simulated }) {
   return [
     'RealCount: follower audit on a fictional demo graph',
     `Followers today: ${number(impact.before)}`,
-    `Accounts identified inside look-alike rings: ${number(impact.identified)}`,
+    `Accounts identified inside bot clusters: ${number(impact.identified)}`,
     `Protected accounts kept: ${number(impact.kept)}`,
     `Bot accounts removed: ${number(impact.removed)}`,
     `Followers after removal: ${number(impact.after)} (${percent(impact.removed, impact.before)} fewer)`,

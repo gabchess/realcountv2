@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,10 @@ export default function NetworkPage({ initialCluster = null }) {
   const groups = query.data;
   const [hidden, setHidden] = useState([]);
   const [selected, setSelected] = useState(initialCluster);
+  const traitsRef = useRef(null);
+  useEffect(() => {
+    if (selected && traitsRef.current) traitsRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [selected]);
   const hiddenIds = new Set(hidden);
   const visible = groups ? groups.filter((group) => !hiddenIds.has(group.id)) : [];
   const selectedRing = groups ? groups.find((group) => group.id === selected) ?? null : null;
@@ -38,7 +42,7 @@ export default function NetworkPage({ initialCluster = null }) {
         <Button variant="outline" onClick={() => { setHidden([]); setSelected(null); }} disabled={!hidden.length && !selected}>Show all clusters</Button>
       </div>
       <NetworkFigure groups={groups} hidden={hiddenIds} selected={selected} onSelect={select} />
-      {selectedRing && <section className="panel ring-traits"><RingTraits ring={selectedRing} index={numberOf(selectedRing.id)} hidden={hiddenIds.has(selectedRing.id)} onToggle={() => toggleHidden(selectedRing.id)} onClose={() => setSelected(null)} /></section>}
+      {selectedRing && <section ref={traitsRef} className="panel ring-traits"><RingTraits ring={selectedRing} index={numberOf(selectedRing.id)} hidden={hiddenIds.has(selectedRing.id)} onToggle={() => toggleHidden(selectedRing.id)} onClose={() => setSelected(null)} /></section>}
       <ClusterList groups={groups} hidden={hiddenIds} selected={selected} onSelect={select} onToggle={toggleHidden} />
     </section>
   </div>}</QueryState>;
