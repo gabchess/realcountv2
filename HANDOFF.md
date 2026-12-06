@@ -1,13 +1,15 @@
-# Handoff: RealCount (Neo4j Hackathon)
+# Handoff: RealCount
 
 ## State of this app
-This Base44 app is the interactive browser demo. It runs a Relate (WASM) graph in a web worker over a
-fictional exported graph (`public/graph-fixture.json`). No entities, no server routes, no agents.
-
-Working pages: `/` overview, `/followers/:id`, `/groups`, `/groups/:id`, `/network`, `/dashboard`, `/review`.
+The signed-in Base44 app has one follower overview at `/`. It parses and scores CSV or JSON
+uploads in the browser and saves records through the signed-in functions in
+[`src/lib/server-fns.js`](src/lib/server-fns.js) to the
+[`Follower` entity](base44/entities/Follower.jsonc). Removal controls update the stored
+`removed` flag without calling X. The Google Sheets export uses the app's connector.
+There are no custom HTTP API routes or Base44 agents.
 
 ## One repository
-`gabchess/realcountv2` holds both halves at the repository root: the browser demo in `src/` and the
+`gabchess/realcountv2` holds both halves at the repository root: the browser app in `src/` and the
 Python analysis toolkit in `realcount/`, `queries/`, `prompts/`, `scripts/`, `tests/`, `docs/` and
 `data/`. `gabchess/realcount` is retired and kept only for history; nothing here depends on it.
 
@@ -17,17 +19,18 @@ Python report and `pytest`. `.githooks/pre-commit` runs gitleaks; enable it with
 `git config core.hooksPath .githooks`.
 
 ## MCP
-`base44/mcp/config.json` is `{"auth": "oauth"}`. OAuth mode, opt-out exposure. Because the app has no
-entities beyond the built-in User, no agents and no server routes, the published server exposes only
-the User entity tools. Adding a server route plus a `tools.functions[]` entry is how you expose graph
-data. Auth routes exist: `/login`, `/register`, `/forgot-password`, `/reset-password`, `/mfa`,
-`/oauth/consent`. The app must be republished for config changes to go live.
+[`base44/mcp/config.json`](base44/mcp/config.json) sets OAuth authentication. The repo has a
+`Follower` entity in addition to `User`, and no explicit MCP tool list. Check tool access in
+[Base44's MCP settings](https://docs.base44.com/Integrations/app-mcp) for the published app.
+Auth routes exist: `/login`, `/register`, `/forgot-password`, `/reset-password`, `/mfa`,
+`/oauth/consent`. [Relate MCP](docs/agent-access.md) is separate and reads the local synthetic graph.
 
 ## Git sync
-Bound to `gabchess/realcountv2`, main branch. Commits land on main directly; the app follows main.
-Because sync reconciles the whole tree, check after an app-side change that `realcount/`, `queries/`
-and `docs/` are still present before recording the demo.
+The Base44 app follows the `main` branch of `gabchess/realcountv2`. After an app-side sync, check
+that `realcount/`, `queries/` and `docs/` are still present. See the
+[README](README.md#run-the-browser-app) for verification and publishing.
 
 ## Verification
-`npx vite build` passes. `tests/graph-practice.test.js` covers graph reconstruction, review practice,
-network view data and removal impact.
+Run `npm test`, `npm run lint` and `npm run build`. `tests/graph-practice.test.js` covers the
+retained synthetic graph code: reconstruction, review practice, network view data and removal
+impact. It does not exercise the signed-in overview or its Base44 backend.

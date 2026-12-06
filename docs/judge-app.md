@@ -1,6 +1,11 @@
-# Judge app graph
+# Synthetic judge app graph
 
-## Run the app locally
+The hackathon browser demo used a synthetic Relate graph. The
+[current browser app](../README.md#review-followers-in-the-browser) does not load this graph or
+serve the old demo pages. Use the [Python dashboard](demo-walkthrough.md) to explore the fixture
+on the current branch, or see the [archived video script](video-script.md) for the original browser demo.
+
+## Verify the retained graph code
 
 Use Node.js 24 or later. From the repository root:
 
@@ -9,16 +14,11 @@ npm ci
 npm test
 npm run lint
 npm run build
-npm run dev -- --host 127.0.0.1 --port 5182 --strictPort
 ```
 
-Open `http://127.0.0.1:5182`. No Base44 account, credentials or environment file is required. The Base44 plugin warns that its backend is unconfigured locally. The graph and practice flow use browser memory and need no backend.
+The tests reconstruct the full fixture with Relate WASM and check the saved analysis, synthetic interaction receipts, explicit approval, protection at action boundaries, unchanged follow relationships and isolated practice state. CI runs the same install, test, lint and build commands. These checks do not need a Base44 backend.
 
-The source keeps the Base44 TanStack Start framework, managed error capture and auth scaffold. The repository exports only the files used by this app. Vite generates `src/routeTree.gen.ts` during dev and build.
-
-The tests reconstruct the full fixture with Relate WASM and check the saved analysis, live interaction receipts, explicit approval, protection at action boundaries, unchanged follow relationships and isolated practice state. CI runs the same install, test, lint and build commands.
-
-The browser app loads the exported [`graph-fixture.json`](../public/graph-fixture.json). The fictional native graph in [`data/realcount-demo.rl`](../data/realcount-demo.rl) is the source of record. Its SHA256 is `50eb8d7f8b9ef25f69b2f1e48870275188b3e3d246a4d3fd75615ba0725f3695`.
+The tests use the exported [`graph-fixture.json`](../public/graph-fixture.json). The fictional native graph in [`data/realcount-demo.rl`](../data/realcount-demo.rl) is the source of record. Its SHA256 is `50eb8d7f8b9ef25f69b2f1e48870275188b3e3d246a4d3fd75615ba0725f3695`.
 
 ## Regenerate the browser fixture
 
@@ -37,12 +37,12 @@ The fixture is 5,321,674 bytes. Its SHA256 is `935e1d951474fdb2b414510160819b9a3
 
 Both paths are required. The output directory must exist. The exporter rejects using the input file as its output, including a hard link. Every graph record must carry `synthetic:true`. The fixture contains graph data only; query answers and local paths stay outside it.
 
-## Browser behavior
+## How the judge demo used the fixture
 
-The app uses `@relate/relate-wasm` 1.4.0 in a Web Worker. This WASM package cannot open the native `.rl` file directly. It rebuilds the exported graph in memory and runs Cypher against it. Native node IDs can change during import, so the worker maps source IDs to imported nodes.
+The judge demo used `@relate/relate-wasm` 1.4.0 in a Web Worker. This WASM package cannot open the native `.rl` file directly. The worker rebuilt the exported graph in memory and ran Cypher against it. Native node IDs can change during import, so it mapped source IDs to imported nodes.
 
-Scores and groups come from the saved native analysis. Browser queries read that evidence. The browser does not rerun the native analysis pipeline.
+Fixture scores and groups come from the saved native analysis. Browser queries read that evidence without rerunning the native analysis pipeline.
 
-Each visitor has separate worker memory. Refreshing or resetting the demo starts a fresh session. Practice approval stays in that session and leaves the graph unchanged.
+Each visitor had separate worker memory. Refreshing or resetting the demo started a fresh session. Practice approval stayed in that session and left the graph unchanged.
 
 `Account.protected` means the profile is private. Review protection uses the saved `tier` and `PROTECTED_BY` relationships. Engagement receipts use stable post IDs and UTC timestamps.

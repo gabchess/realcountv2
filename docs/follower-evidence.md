@@ -1,4 +1,4 @@
-# Follower evidence
+# Follower evidence in the synthetic graph
 
 Each current `Account` follows the owner, `Me`. A `FLAGGED` link from that account to a `Signal` records the observed value and its weight. From the same account, follow `PROTECTED_BY` to read the rule that protects it. The [walkthrough](demo-walkthrough.md) follows both paths for `synthetic-0461`.
 
@@ -99,7 +99,7 @@ The algorithm splits the pair graph into biconnected blocks. Within each block o
 
 A ring id hashes the sorted member ids with the algorithm version. Strength is the mean number of shared feature families per internal pair. The per-feature counts show how many pairs share each value. A pair outside a ring retains its evidence.
 
-In the dashboard, open a group member and choose a peer under **Compare shared evidence with**. Each arrow links a follower to one feature. The table above the graph lists the same values.
+In the Python dashboard, open a group member and choose a peer under **Compare shared evidence with**. With **Show graph** checked, each arrow links a follower to one feature. The table above the graph lists the same values.
 
 ![Two synthetic followers linked to the same avatar, handle pattern, creation week and observation bucket](screenshots/pair-graph.png)
 

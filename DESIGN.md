@@ -1,16 +1,16 @@
 # RealCount design
 
-RealCount lets visitors inspect fictional follower evidence and practice an individual account review. Each page has one primary action. Navigation stays available through loading, empty and error states.
+The signed-in browser app has one follower overview. Before a list is loaded, it offers an upload; once a list is loaded, it shows counts, activity buckets and a list of likely bots. The header and footer remain available during loading, empty and error states.
 
 ## Layout
 
-Use a centered container capped at 72rem, with 2rem desktop gutters and 1rem mobile gutters. White panels sit on a pale canvas. Panels have 1.5rem padding on desktop and 1rem below 48rem. The mobile Menu replaces desktop navigation and includes Reset demo.
+Use a centered container capped at 72rem, with 2rem desktop gutters and 1rem mobile gutters. White panels sit on a pale canvas. Panels have 1.5rem padding on desktop and 1rem at 48rem and below. The header contains the RealCount home link, the **Private to you** badge and **Sign out** for signed-in users.
 
-Headings and controls wrap. Below 48rem, group summaries take a full row with no minimum width. The evidence table becomes labeled rows; the graph follows it. Below 30rem, the tier table stacks each tier's count and share. Account IDs wrap without truncation.
+Headings and controls wrap. The summary metrics stack on small screens and use two columns from the Tailwind `sm` breakpoint. Flagged account rows wrap, and long handles can break across lines.
 
 ## Tokens
 
-`src/index.css` owns HSL values for both root and dark selectors. This demo has no theme switch. JSX uses semantic classes.
+`src/index.css` owns HSL values for both root and dark selectors. The app has no theme switch. JSX uses semantic classes.
 
 | Role | Value |
 | --- | --- |
@@ -19,27 +19,25 @@ Headings and controls wrap. Below 48rem, group summaries take a full row with no
 | Primary, hover, pressed | `#185BD8`, `#134DB9`, `#103F96` |
 | Neutral hover, pressed | `#EAF1FF`, `#D9E1EE` |
 | Decorative border, control boundary | `#D9E1EE`, `#718198` |
-| Graph line | `#677B96` |
-| Protected text, background | `#176443`, `#E9F7EE` |
-| Caution text, background | `#83510B`, `#FFF4DC` |
+| Success text, background | `#176443`, `#E9F7EE` |
 | Error text, background | `#A72A32`, `#FFF0F1` |
 | Destructive hover, pressed | `#8F242B`, `#741D23` |
 
-Disabled controls use supporting text on the neutral hover background at full opacity. Protected badges are pills with a shield and text.
+Disabled app buttons use supporting text on the muted background at full opacity.
 
-Use the system sans stack, with monospace for IDs and Cypher. Sizes are 0.75rem for relationship labels, 0.875rem for supporting values, 1rem for body text, 1.25rem for section headings, 1.5rem for secondary counts, 2rem for page headings and 2.5rem for the main count. Counts use tabular numerals. Body line height is 1.5; page headings use 1.2 and the main count uses 1.1.
+Use the system sans stack. Body text is 1rem, section headings are 1.25rem, page headings are 2rem and the summary counts are 2.5rem. Summary counts use tabular numerals. Body line height is 1.5; page headings use 1.2 and summary counts use 1.1.
 
-Spacing uses 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2 and 3rem. Cards use a 0.75rem radius, controls 0.5rem and badges 999px. Borders are 1px. The focus outline is 3px with a 3px offset. Shadows are reserved for the mobile menu.
+Panels use a 0.75rem radius, controls 0.5rem and the header badge 999px. The focus outline is 3px with a 3px offset.
 
 ## Controls and state
 
-Buttons, text inputs, selects and navigation targets are at least 2.75rem high. Checkboxes remain 1.25rem inside labels at least 2.75rem high. Button labels wrap. Native buttons and links rendered as buttons share hover, pressed and focus treatments.
+Buttons, text inputs and selects have a minimum height of 2.75rem. The **Select all** checkbox is 1.25rem, inside a label at least 2.75rem high. Button labels can wrap. App buttons and links rendered as buttons share the same variant styles.
 
-Approval starts unchecked and binds each decision to an exact account ID. Only the pending action changes its label. Both action buttons remain disabled during that operation. A failed action shows its alert and Reload review beside its button. Completed practice reports zero real removals and preserves follow relationships. Reset or refresh clears practice state.
+Flagged accounts start unchecked. **Select all** applies to the flagged accounts loaded in the list, not to accounts on pages that have not been loaded. Use **Load more** for the next page. **Unfollow** marks a single record removed; **Unfollow selected** marks the selected records removed. Neither action calls X.
 
-Account review links use the same eligibility policy as the practice producer. Other accounts open the generic review page. The footer discloses the exported fictional graph and the temporary browser state.
+The footer explains how follower records are stored and that scoring is a heuristic. The app stores records in Base44; a refresh requests the current counts and accounts again.
 
-Control colors transition over 120ms. The menu uses its dropdown transition. Reduced-motion preferences shorten animations and transitions. No counts or graph paths animate.
+App button colors transition over 120ms. Reduced-motion preferences shorten animations and transitions.
 
 ## Contrast
 
@@ -55,6 +53,5 @@ Ratios use the WCAG relative-luminance formula for the listed sRGB values.
 | White on primary pressed | 9.66:1 |
 | Control boundary on canvas | 3.73:1 |
 | Control boundary on card | 3.97:1 |
-| Protected text on its background | 6.46:1 |
+| Success text on its background | 6.46:1 |
 | Error text on its background | 6.29:1 |
-| Graph line on canvas | 4.07:1 |

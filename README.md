@@ -1,53 +1,56 @@
 # RealCount
 
-Find the follower rings that make up a bot network, then measure what removing them changes.
+RealCount helps you review your X followers. The signed-in browser app scores an uploaded list
+using activity, whether accounts are in your network, and profile signals. The separate Python
+toolkit uses a synthetic graph to explain look-alike groups and practice reviewing followers.
 
-RealCount audits an account's followers by modelling them as a graph. Followers that share several
-profile details at once form look-alike rings; the app draws those rings, shows the evidence behind
-each one, and reports the follower count before and after the identified bots are removed.
+## Review followers in the browser
 
-The demo runs on a fictional 2,000-follower graph, so every number in it is safe to show and nothing
-is ever removed for real.
-
-## The story the app tells
-
-| Step | Page | What it shows |
-| --- | --- | --- |
-| 1 | `/` Overview | 2,000 followers split into tiers, 80 of them inside look-alike rings |
-| 2 | `/network` Network | The rings as a graph: every pair of followers linked by two or more shared details |
-| 3 | `/groups` Groups | The evidence inside one ring, member by member |
-| 4 | `/review` Review | Approve accounts individually, then run a practice removal |
-| 5 | `/dashboard` Result | The removal summary: followers before and after, bots removed, rings collapsed |
-
-The result page carries a copy button that puts the whole summary on the clipboard, ready for a demo
-video or a write-up.
+1. Sign in and upload a CSV or JSON list at `/`. Include a username or handle for each follower,
+   and provide `in_network` as true or false if you know it. One upload accepts up to 2,000 rows.
+   Uploading another file replaces your list.
+2. Review the follower count, estimated bot count, and flagged accounts. **Bot clusters** are
+   activity buckets for accounts marked outside your network: quiet for more than 90 days, or never
+   posted. They are not graph rings.
+3. **Unfollow** and **Unfollow selected** mark accounts removed from the app's list. They do not
+   unfollow or block anyone on X.
+4. **Send summary to Google Sheet** creates a spreadsheet with counts and flagged accounts if the
+   app's Google Sheets connector is configured.
 
 ## Two halves, one repository
 
 | Part | Where | What it is |
 | --- | --- | --- |
-| Browser demo | `src/` | TanStack Start + React, running a [Relate](https://relate.fyi) graph compiled to WASM inside a web worker over `public/graph-fixture.json` |
-| Analysis toolkit | `realcount/` | Python CLI that builds, scores and reports on the same graph, with its Cypher in `queries/` |
+| Browser app | `src/`, `base44/` | TanStack Start + React. Scores uploads in the browser and stores scored records in Base44. |
+| Analysis toolkit | `realcount/`, `queries/` | Python CLI and local Streamlit dashboard for a fictional 2,000-follower [Relate](https://relate.fyi) graph. |
 
-`data/realcount-demo.rl` is the source of record for the fictional graph; the browser fixture is an
-export of it. Both halves read the same ring definitions, so a ring drawn in the app matches the ring
-the CLI reports.
-
-## Run the browser demo
+## Run the browser app
 
 Use Node.js 24 or later.
 
 ```shell
 npm ci
-npm run dev      # http://localhost:5173
-npm test         # graph reconstruction, review practice, network data, removal impact
+npm test
+npm run lint
 npm run build
 ```
 
-No credentials or environment file are needed: the graph and the practice flow live in browser
-memory. The Base44 plugin warns that its backend is unconfigured locally, which is expected.
+These checks do not need a backend. To sign in and use the follower tools, install the Base44 CLI
+and link the clone to a development app you can access:
+
+```shell
+npm install -g base44@latest
+base44 login
+base44 link
+base44 dev
+```
+
+`npm run dev` starts Vite alone, not a Base44 backend. For the linked app setup and publishing
+after syncing, see [Local development with Git sync](https://docs.base44.com/developers/app-code/local-development/git-sync).
 
 ## Run the analysis toolkit
+
+Use Python 3.11 or later.
 
 ```shell
 python -m venv .venv && . .venv/bin/activate
@@ -62,15 +65,16 @@ does not.
 
 ## Documentation
 
-- `docs/judge-app.md`: how the browser app is built and tested
-- `docs/video-script.md`: the 1 minute 55 second demo video script for the browser app
-- `docs/demo-walkthrough.md`: one follower traced through the Python dashboard
-- `docs/follower-review.md`, `docs/follower-evidence.md`: how a follower is scored and grouped
-- `docs/live-mode.md`: running against a real account
-- `DESIGN.md`: the graph model and the rules the app follows
+- [Judge app graph](docs/judge-app.md): the retained synthetic fixture, export and WASM tests.
+- [Demo video script](docs/video-script.md): the archived script for the hackathon browser demo.
+- [Demo walkthrough](docs/demo-walkthrough.md): trace a follower through the Python dashboard.
+- [Follower evidence](docs/follower-evidence.md) and [follower review](docs/follower-review.md):
+  synthetic graph scoring, groups and simulation.
+- [Live mode](docs/live-mode.md): the separate Python CLI workflow for your own X account.
+- [Design](DESIGN.md): the browser app's layout and controls.
 
 ## What RealCount does not claim
 
-Shared profile details describe similarity, not intent. The app groups accounts and measures the
-impact of a removal; it does not decide who runs an account or whether an account broke a rule. The
-practice review records simulated decisions, so follow relationships never change.
+Scores are heuristics, not verdicts. Shared profile details describe similarity, not intent.
+Neither the browser app's removal controls nor the synthetic toolkit's practice review change
+follow relationships on X.
