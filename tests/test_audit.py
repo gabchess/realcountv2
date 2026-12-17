@@ -1,3 +1,4 @@
+import pytest
 from realcount import audit
 
 AS_OF = "2026-12-17T00:00:00Z"
@@ -6,7 +7,8 @@ AS_OF = "2026-12-17T00:00:00Z"
 def user(uid, **extra):
     base = {"id": uid, "username": f"user{uid}", "created_at": "2020-01-01T00:00:00Z", "description": "hello",
             "public_metrics": {"followers_count": 100, "following_count": 100, "post_count": 50},
-            "profile_image_url": "https://example.invalid/u.png", "connection_status": ["followed_by"]}
+            "profile_image_url": "https://example.invalid/u.png", "connection_status": ["followed_by"],
+            "verified": False, "protected": False}
     base.update(extra)
     return base
 
@@ -55,3 +57,20 @@ def test_summary_counts_each_follower_once_and_guards_kept_accounts():
     assert s["flagged_guarded"] == 1 and s["removal_pool"] == 2
     assert [r["id"] for r in audit.removal_candidates(rows)] == ["2", "4"]
     assert "username" not in str(s) and "user1" not in str(s)
+
+
+@pytest.mark.parametrize("drop", ["connection_status", "verified", "protected"])
+def test_missing_guard_fields_keep_the_account_out_of_candidates(drop):
+    bot = dict(description="", profile_image_url="https://x.invalid/default_profile_images/a.png",
+               public_metrics={"followers_count": 1, "following_count": 1, "post_count": 0})
+    row = {k: v for k, v in user("2", **bot).items() if k != drop}
+    rows = audit.score_rows(snapshot(row, user("3", **bot)))
+    assert rows[0]["bot_class"] == "likely_bot"
+    assert [r["id"] for r in audit.removal_candidates(rows)] == ["3"]
+
+
+@pytest.mark.parametrize("field", ["verified", "protected", "connection_status"])
+def test_null_guard_fields_fail_closed(field):
+    bot = dict(description="", public_metrics={"followers_count": 1, "following_count": 1, "post_count": 0})
+    rows = audit.score_rows(snapshot(user("2", **bot, **{field: None})))
+    assert audit.kept(rows[0]) and audit.removal_candidates(rows) == []

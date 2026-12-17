@@ -43,7 +43,7 @@ def audit_score(snapshot: Path, out_dir: Annotated[Path, typer.Option("--out-dir
     _private_json(out_dir / "summary.json", summary)
     fd = os.open(out_dir / "candidates.csv", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["id", "username", "score", "bot_class", "recency"],
+        writer = csv.DictWriter(handle, fieldnames=["id", "username", "score", "bot_class", "recency", "mutual", "verified", "protected"],
                                 extrasaction="ignore")
         writer.writeheader()
         writer.writerows(audit_mod.removal_candidates(rows))
@@ -53,7 +53,9 @@ def audit_score(snapshot: Path, out_dir: Annotated[Path, typer.Option("--out-dir
 @run_app.command("freeze")
 def run_freeze(run_dir: RunDir, approved_list: Path,
                approve: Annotated[int, typer.Option("--approve", help="Type the number of accounts you approve.")]) -> None:
-    """Freeze APPROVED_LIST (csv with id,username) as this run's only targets."""
+    """Freeze APPROVED_LIST (csv with id, username, mutual, verified, protected) as this run's only targets.
+
+    Every guard column must be present and false on every row."""
     with open(approved_list, newline="") as handle:
         rows = list(csv.DictReader(handle))
     try:

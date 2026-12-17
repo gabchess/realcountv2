@@ -29,6 +29,8 @@ def _iso(moment: datetime) -> str:
 
 def last_post(user: Mapping, post_times: Mapping[str, str]) -> tuple[str | None, str]:
     """Last post time and where it came from: the post lookup, else the id's embedded time."""
+    if isinstance(user.get("last_post_at"), str):
+        return user["last_post_at"], "api_created_at"
     post_id = user.get("most_recent_post_id")
     if not isinstance(post_id, str) or not post_id.isdigit():
         return None, "none"
@@ -37,8 +39,16 @@ def last_post(user: Mapping, post_times: Mapping[str, str]) -> tuple[str | None,
     return _iso(snowflake_time(post_id)), "post_id_snowflake"
 
 
-def is_mutual(user: Mapping) -> bool:
-    return "following" in (user.get("connection_status") or ())
+def is_mutual(user: Mapping) -> bool | None:
+    """True or False when connection_status was observed, None when it is missing or malformed."""
+    status = user.get("connection_status")
+    if not isinstance(status, (list, tuple)) or not all(isinstance(v, str) for v in status):
+        return None
+    return "following" in status
+
+
+def observed_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
 
 
 def post_count(metrics: Mapping) -> object:
@@ -98,7 +108,7 @@ def score_rows(snapshot: Mapping) -> list[dict]:
         bucket = recency_bucket(user, last, as_of)
         rows.append({
             "id": user["id"], "username": user.get("username"),
-            "verified": bool(user.get("verified")), "protected": bool(user.get("protected")),
+            "verified": observed_bool(user.get("verified")), "protected": observed_bool(user.get("protected")),
             "mutual": is_mutual(user), "last_post_source": source, "recency": bucket,
             "inactive_60": bucket in INACTIVE_BUCKETS, "score": raw.score, "tier": raw.tier,
             "flags": [f.code for f in raw.flags], "bot_class": bot_class(raw),
@@ -111,8 +121,10 @@ def flagged(row: Mapping) -> bool:
 
 
 def kept(row: Mapping) -> bool:
-    """Never removal candidates: mutuals, verified and protected accounts."""
-    return row["mutual"] or row["verified"] or row["protected"]
+    """Never removal candidates: mutuals, verified and protected accounts.
+
+    Fails closed: a guard that was not observed (None) keeps the account."""
+    return any(row[k] is not False for k in ("mutual", "verified", "protected"))
 
 
 def removal_candidates(rows: Iterable[Mapping]) -> list[Mapping]:
@@ -139,9 +151,9 @@ def summarize(rows: list[Mapping], snapshot_utc: str, owner_handle: str | None =
         "likely_bot_and_inactive_60": both,
         "flagged": inactive + likely_bot - both,
         "not_flagged": len(rows) - (inactive + likely_bot - both),
-        "mutuals": sum(r["mutual"] for r in rows),
-        "verified": sum(r["verified"] for r in rows),
-        "protected": sum(r["protected"] for r in rows),
+        "mutuals": sum(r["mutual"] is True for r in rows),
+        "verified": sum(r["verified"] is True for r in rows),
+        "protected": sum(r["protected"] is True for r in rows),
         "flagged_guarded": sum(flagged(r) and kept(r) for r in rows),
         "removal_pool": sum(flagged(r) and not kept(r) for r in rows),
         "recency": {b: recency.get(b, 0) for b in RECENCY_BUCKETS},

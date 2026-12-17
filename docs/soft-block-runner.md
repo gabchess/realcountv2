@@ -28,7 +28,7 @@ record journals the response and prints the next step with its wait_s. With --wa
 
 ## Transport
 
-The 2026-12-17 run used an X connector inside an agent session: X's hosted MCP, signed in as the owner, calling the X API v2 block and unblock endpoints. One block then unblock was tested first, and the follower count went from 5,235 to 5,234.
+One block then unblock was tested first, and the follower count went from 5,235 to 5,234.
 
 Self-serve X API v2 apps (Pay-per-use) get a 403 on POST and DELETE /2/users/:id/blocking. Those endpoints are Enterprise-only. realcount live execute is the direct path for apps that have that access.
 

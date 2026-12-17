@@ -7,7 +7,7 @@ X API v2 block writes are Enterprise-only) and reports the response back with re
 
 Run folder layout (every file 0600):
   targets.csv    the frozen list: seq,id,username
-  journal.jsonl  one line per freeze, block, unblock or stop
+  journal.jsonl  one line per freeze, dispatch, block, unblock or stop
   STOP           kill switch; create it by hand or let the runner write it
 """
 from __future__ import annotations
@@ -26,6 +26,7 @@ from typing import Callable, Iterable, Mapping
 
 TARGETS, JOURNAL, STOP = "targets.csv", "journal.jsonl", "STOP"
 FIELDS = ("seq", "id", "username")
+GUARD_FIELDS = ("mutual", "verified", "protected")
 BLOCK_TO_UNBLOCK_S = (5.0, 20.0)
 BETWEEN_ACCOUNTS_S = (30.0, 40.0)
 UNBLOCK_RETRY_S = 10.0
@@ -102,8 +103,12 @@ class Runner:
         if len(set(ids)) != len(ids):
             raise RunError("The list repeats an account.")
         for r in rows:
-            if any(str(r.get(k, "")).lower() in ("true", "1") for k in ("mutual", "verified", "protected")):
-                raise RunError("Mutual, verified and protected accounts are never removal targets.")
+            missing = [k for k in GUARD_FIELDS if k not in r or str(r[k]).strip() == ""]
+            if missing:
+                raise RunError("Every row needs mutual, verified and protected columns. Missing: "
+                               + ", ".join(missing) + ". Unknown guard fields are never approved.")
+            if any(str(r[k]).strip().lower() not in ("false", "0") for k in GUARD_FIELDS):
+                raise RunError("Only rows with mutual, verified and protected all false can be approved.")
         self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         buffer = io.StringIO()
         writer = csv.writer(buffer, lineterminator="\n")
@@ -131,40 +136,99 @@ class Runner:
         self._append({"at": self._now(), "action": "stop", "reason": reason[:300]})
         return Step("STOP", reason=reason)
 
-    def next(self) -> Step:
-        if self._path(STOP).exists():
-            return Step("STOP", reason=self._path(STOP).read_text().strip())
+    def _plan(self) -> Step:
+        """The next write from the journal alone, ignoring STOP."""
         if not self._frozen_ok():
-            return self.stop("the frozen list changed or was never frozen")
+            return Step("STOP", reason="the frozen list changed or was never frozen")
         state, targets = self._state(), self.targets()
         for t in targets:  # an unblock is never skipped: finish a half-done account first
-            s = state.get(t["seq"], {})
-            if s.get("block") == "OK" and s.get("unblock") != "OK":
+            st = state.get(t["seq"], {})
+            if st.get("block") == "OK" and st.get("unblock") != "OK":
                 return Step("unblock", t["seq"], t["id"], t["username"])
         for t in targets:
             if "block" not in state.get(t["seq"], {}):
                 return Step("block", t["seq"], t["id"], t["username"])
         return Step("DONE")
 
+    def _pending(self) -> Step | None:
+        """A block handed out by next() or record() whose response is not journaled yet."""
+        entries = self.journal()
+        for i in range(len(entries) - 1, -1, -1):
+            e = entries[i]
+            if e.get("action") == "dispatch":
+                later = entries[i + 1:]
+                if any(x.get("action") == e["step"] and x.get("seq") == e["seq"] for x in later):
+                    return None
+                return Step(e["step"], e["seq"], e.get("id"), e.get("username"))
+        return None
+
+    def _dispatch(self, step: Step) -> Step:
+        if step.action in ("block", "unblock"):
+            pending = self._pending()
+            if pending is None or (pending.seq, pending.action) != (step.seq, step.action):
+                self._append({"at": self._now(), "action": "dispatch", "step": step.action, "seq": step.seq,
+                              "id": step.id, "username": step.username})
+        return step
+
+    def _stop_reason(self) -> str:
+        return self._path(STOP).read_text().strip()
+
+    def next(self) -> Step:
+        """Authorize the next write. While stopped, only a cleanup unblock is handed out."""
+        plan = self._plan()
+        if plan.action == "STOP" and not self._path(STOP).exists():
+            return self.stop(plan.reason)
+        if self._path(STOP).exists():
+            if plan.action == "unblock":
+                return self._dispatch(Step("unblock", plan.seq, plan.id, plan.username,
+                                           "cleanup: the run is stopped"))
+            pending = self._pending()
+            reason = self._stop_reason()
+            if pending is not None and pending.action == "block":
+                reason += f"; block on seq {pending.seq} was in flight: record its outcome"
+            return Step("STOP", reason=reason)
+        return self._dispatch(plan)
+
     def record(self, seq: str, action: str, ok: bool, response: str) -> Step:
-        """Journal one write response and return the next step with its wait."""
-        expected = self.next()
-        if expected.action in ("STOP", "DONE") or (expected.seq, expected.action) != (seq, action):
-            raise RunError(f"Expected {expected.action} {expected.seq or ''}".strip() + f", got {action} {seq}.")
+        """Journal one write response, even after STOP, and return the next step with its wait."""
+        if action not in ("block", "unblock"):
+            raise RunError("Record block or unblock.")
+        stopped = self._path(STOP).exists()
+        plan = self._plan()
+        pending = self._pending()
+        allowed = {(plan.seq, plan.action)} if plan.action in ("block", "unblock") else set()
+        if pending is not None:
+            allowed.add((pending.seq, pending.action))
+        if stopped and action == "block":
+            # After STOP only the outcome of a block already handed out is accepted.
+            allowed = {(pending.seq, "block")} if pending is not None and pending.action == "block" else set()
+        if (seq, action) not in allowed:
+            hint = "STOP" if stopped else plan.action
+            raise RunError(f"Expected {hint} {plan.seq or ''}".strip() + f", got {action} {seq}.")
+        target = next(t for t in self.targets() if t["seq"] == seq)
         status = "OK" if ok else "FAIL"
-        self._append({"at": self._now(), "seq": seq, "id": expected.id, "username": expected.username,
+        self._append({"at": self._now(), "seq": seq, "id": target["id"], "username": target["username"],
                       "action": action, "status": status, "response": response[:RESPONSE_LIMIT]})
-        if not ok and any(m in response.lower() for m in STOP_MARKERS):
-            return self.stop(f"{action} refused on seq {seq}: {response[:200]}")
+        if not stopped and not ok and any(m in response.lower() for m in STOP_MARKERS):
+            self.stop(f"{action} refused on seq {seq}: {response[:200]}")
+            return self._after_stop()
         if action == "unblock" and not ok:
             fails = sum(1 for e in self.journal()
                         if e.get("seq") == seq and e.get("action") == "unblock" and e["status"] == "FAIL")
-            if fails >= UNBLOCK_ATTEMPTS:
-                return self.stop(f"unblock failed {fails}x on seq {seq}; the account is still blocked")
-            return self._then(UNBLOCK_RETRY_S)
+            if fails >= UNBLOCK_ATTEMPTS and not stopped:
+                self.stop(f"unblock failed {fails}x on seq {seq}; the account is still blocked")
+                return self._after_stop()
+            if not stopped:
+                return self._then(UNBLOCK_RETRY_S)
+        if stopped or self._path(STOP).exists():
+            return self._after_stop()
         if action == "block" and ok:
             return self._then(self.rng.uniform(*BLOCK_TO_UNBLOCK_S))
         return self._then(self.rng.uniform(*BETWEEN_ACCOUNTS_S))
+
+    def _after_stop(self) -> Step:
+        step = self.next()
+        return step
 
     def _then(self, wait_s: float) -> Step:
         step = self.next()
@@ -190,6 +254,9 @@ class Runner:
             return []
         if self.stats()["blocked_not_unblocked"]:
             raise RunError("An account is still blocked. Finish its unblock before purging.")
+        pending = self._pending()
+        if pending is not None and pending.action == "block":
+            raise RunError("A block was handed out and its outcome is not journaled. Record it before purging.")
         newest = max(datetime.fromisoformat(e["at"]) for e in entries)
         if datetime.fromtimestamp(self.clock(), timezone.utc) - newest < timedelta(days=days):
             return []

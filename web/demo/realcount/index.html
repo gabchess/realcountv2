@@ -21,9 +21,9 @@
 
 <main>
 <section class="hero" id="audit" aria-labelledby="h-title">
-  <p class="eyebrow" data-bind="source">Sample: my own audit, aggregate counts</p>
-  <h1 id="h-title">A census of my X followers.</h1>
-  <p class="lede">RealCount is an open-source follower audit for X: of my 5,235 followers, 2,216 are not flagged, and I approve a list before any removal.</p>
+  <p class="eyebrow" data-bind="source">Sample: my audit, aggregate counts</p>
+  <h1 id="h-title">I took a census of my X followers.</h1>
+  <p class="lede">I built RealCount, an open-source follower audit for X. Of my 5,235 followers, 2,216 are not flagged, and I approve a list before any removal.</p>
   <div class="count">
     <span class="was num" data-bind="total">5,235</span>
     <span class="now num" id="count" aria-hidden="true">2,216</span>
@@ -72,23 +72,22 @@
   <h2 id="h-method">How it works</h2>
   <ol class="steps">
     <li><b>Read</b><span>X API v2, read-only. Profile, counts and the most recent post id.</span></li>
-    <li><b>Score</b><span>Python heuristics in realcount.signals. Scores are heuristics.</span></li>
+    <li><b>Score</b><span>Python heuristics in realcount.signals.</span></li>
     <li><b>Approval gate</b><span>I review the list and freeze it. Mutual, verified and protected accounts never qualify.</span></li>
-    <li><b>Approved removal</b><span>Block, then unblock 5 to 20 s later, 30 to 40 s between accounts. Any 429, 403 or 401 stops the run.</span></li>
+    <li><b>Approved removal</b><span>Paced, 30 to 40 s between accounts, only from my frozen list. Any 429, 403 or 401 stops the run.</span></li>
     <li><b>Journal</b><span>JSONL, one line per write. A STOP file halts it at once.</span></li>
-    <li><b>Clean census</b><span>The followers left are the ones not flagged, plus the ones I kept.</span></li>
+    <li><b>Clean census</b><span>Followers not flagged, plus the flagged ones I kept.</span></li>
   </ol>
-  <p class="note">The removal step ran through an X connector inside an agent. Self-serve X API v2 apps get a 403 on block writes; those endpoints are Enterprise-only.</p>
 </section>
 
 <section class="panel" aria-labelledby="h-run">
   <h2 id="h-run">Sample run <small>synthetic accounts, masked</small></h2>
   <p class="run-line"><span class="live" aria-hidden="true"></span><b data-bind="runState">In progress</b> · <span class="num" data-bind="done">40</span> of <span class="num" data-bind="listSize">2,565</span> · <span data-bind="pace">30 to 40 s between accounts</span></p>
-  <p class="stopped-line" role="alert">Stopped: <span data-bind="stopReason">kill switch</span>. No account is left blocked.</p>
+  <p class="stopped-line" role="alert">Stopped: <span data-bind="stopReason">kill switch</span>. <span id="stopped-detail">Every account on the list is finished.</span></p>
   <div class="progress" id="run-progress" role="progressbar" aria-label="Approved removals done" aria-valuemin="0" aria-valuenow="40" aria-valuemax="2565"><i></i></div>
   <div class="table-wrap" tabindex="0">
     <table class="log">
-      <thead><tr><th scope="col">#</th><th scope="col">Account</th><th scope="col" class="r">Block to unblock</th><th scope="col" class="hide-sm">Done</th><th scope="col">Result</th></tr></thead>
+      <thead><tr><th scope="col">#</th><th scope="col">Account</th><th scope="col" class="r">Wait</th><th scope="col" class="hide-sm">Done</th><th scope="col">Result</th></tr></thead>
       <tbody id="run-log"></tbody>
     </table>
   </div>
@@ -111,6 +110,24 @@
   <p><a class="button" href="/realcount/">Reload</a></p>
 </section>
 </main>
+
+<section class="panel stack" aria-labelledby="h-stack">
+  <h2 id="h-stack">Tech Stack</h2>
+  <dl class="stack-list">
+    <div><dt>Language</dt><dd>Python 3.11+</dd></div>
+    <div><dt>CLI</dt><dd>Typer 0.29</dd></div>
+    <div><dt>Graph store (synthetic demo)</dt><dd>Relate 1.4 with Cypher queries</dd></div>
+    <div><dt>Agent access</dt><dd>Relate MCP server over stdio, read-only, with the Codex config in codex-mcp.example.toml</dd></div>
+    <div><dt>Spend ledger</dt><dd>SQLite (Python sqlite3)</dd></div>
+    <div><dt>Local dashboard</dt><dd>Streamlit 1.67 (optional)</dd></div>
+    <div><dt>X data</dt><dd>X API v2 over Python's http.client</dd></div>
+    <div><dt>Web demo</dt><dd>HTML, CSS and JavaScript ES modules with Canvas, no framework</dd></div>
+    <div><dt>Testing</dt><dd>pytest 9 and the Node.js test runner</dd></div>
+    <div><dt>CI</dt><dd>GitHub Actions</dd></div>
+    <div><dt>Secret scan</dt><dd>gitleaks in GitHub Actions</dd></div>
+    <div><dt>Hosting</dt><dd>static files on Vercel (web/demo/vercel.json)</dd></div>
+  </dl>
+</section>
 
 <footer class="foot">
   <span>Apache-2.0 · scoring <span data-bind="scoring">realcount.signals follower-tiers-v2</span></span>

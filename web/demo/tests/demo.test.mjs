@@ -82,3 +82,26 @@ test("sample run is synthetic, masked and in step with its list", () => {
   assert.equal(run.recent.length <= 12, true);
   assert.ok(run.recent.every((s) => /^@.\u2022{5}.$/.test(s.handle_masked)));
 });
+
+test("stopped message follows the run state", async () => {
+  const { stoppedDetail } = await import("../realcount/js/selectors.js");
+  assert.equal(stoppedDetail({ blocked_not_unblocked: 0, recent: [] }), "Every account on the list is finished.");
+  assert.equal(stoppedDetail({ blocked_not_unblocked: 1, recent: [] }), "1 account is still blocked and must be unblocked.");
+  assert.equal(stoppedDetail({ blocked_not_unblocked: 3, recent: [{ result: "check_needed" }] }), "3 accounts are still blocked and must be unblocked.");
+  assert.equal(stoppedDetail({ recent: [{ result: "check_needed" }] }), "Some accounts need a check: an unblock did not finish.");
+});
+
+test("demo Tech Stack names every README Tech Stack item", () => {
+  const readme = text("../../../README.md");
+  const section = readme.split("## Tech Stack")[1].split("## License")[0];
+  const html = text("../realcount/index.html");
+  const stack = html.split('aria-labelledby="h-stack"')[1].split("</section>")[0];
+  const names = ["Python 3.11+", "Typer", "Relate", "Cypher", "Relate MCP", "Codex", "SQLite", "Streamlit",
+    "X API v2", "http.client", "HTML", "CSS", "JavaScript ES modules", "Canvas", "pytest", "Node.js test runner",
+    "GitHub Actions", "gitleaks", "Vercel"];
+  assert.equal(section.split("\n").filter((l) => l.startsWith("- ")).length, 12);
+  for (const n of names) {
+    assert.ok(section.includes(n), "README: " + n);
+    assert.ok(stack.includes(n), "demo: " + n);
+  }
+});

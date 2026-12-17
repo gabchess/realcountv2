@@ -59,6 +59,16 @@ def test_run_snapshot_states():
     assert snap["state"] == "stopped" and snap["recent"][0]["result"] == "check_needed"
 
 
+def test_run_snapshot_counts_accounts_still_blocked():
+    targets = [{"seq": "1", "id": "1", "username": "ab"}, {"seq": "2", "id": "2", "username": "cd"}]
+    finished = journal_pair("1", "2026-12-17T15:00:00+00:00", "2026-12-17T15:00:10+00:00")
+    assert export.run_snapshot(targets, finished, stop_reason="kill switch", updated_at="x")["blocked_not_unblocked"] == 0
+    in_flight = finished + [{"seq": "2", "action": "block", "status": "OK", "at": "2026-12-17T15:00:40+00:00"}]
+    assert export.run_snapshot(targets, in_flight, stop_reason="kill switch", updated_at="x")["blocked_not_unblocked"] == 1
+    failed = journal_pair("1", "2026-12-17T15:00:00+00:00", "2026-12-17T15:00:10+00:00", ok=False)
+    assert export.run_snapshot(targets, failed, stop_reason="429", updated_at="x")["blocked_not_unblocked"] == 1
+
+
 def test_rules_mirror_signals():
     rules = export.scoring_rules()
     assert rules["version"] == signals.SCORING_VERSION and rules["lexicon"] == list(signals.LEXICON)

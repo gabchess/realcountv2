@@ -48,9 +48,13 @@ export function fromFlat(row, index, posts) {
     user.most_recent_post_id = id;
     posts.push({ id, created_at: String(row.last_post_at).trim() });
   }
-  user.connection_status = bool(row.mutual) ? ["following", "followed_by"] : ["followed_by"];
-  user.verified = bool(row.verified);
-  user.protected = bool(row.protected);
+  // A missing or blank guard column stays missing, so the account is kept rather than offered.
+  if ("mutual" in row && String(row.mutual).trim() !== "") {
+    user.connection_status = bool(row.mutual) ? ["following", "followed_by"] : ["followed_by"];
+  }
+  for (const key of ["verified", "protected"]) {
+    if (key in row && String(row[key]).trim() !== "") user[key] = bool(row[key]);
+  }
   return user;
 }
 

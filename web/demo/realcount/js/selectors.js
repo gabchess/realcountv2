@@ -41,3 +41,13 @@ export function flagRows(s, rules) {
   const labels = Object.fromEntries(rules.signals.map((x) => [x.code, x.label]));
   return Object.entries(s.flag_counts).map(([code, value]) => ({ label: labels[code] || code, value, tone: "bot" }));
 }
+
+/** The line under "Stopped:". Says every account is finished only when none is still blocked. */
+export function stoppedDetail(run) {
+  const stillBlocked = run.blocked_not_unblocked || 0;
+  const needsCheck = (run.recent || []).some((s) => s.result === "check_needed");
+  if (!stillBlocked && !needsCheck) return "Every account on the list is finished.";
+  if (!stillBlocked) return "Some accounts need a check: an unblock did not finish.";
+  return stillBlocked === 1 ? "1 account is still blocked and must be unblocked."
+    : stillBlocked.toLocaleString("en-US") + " accounts are still blocked and must be unblocked.";
+}

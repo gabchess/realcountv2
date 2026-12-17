@@ -107,7 +107,7 @@ def synthetic_run() -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         runner = Runner(Path(tmp) / "run", clock=lambda: clock[0], rng=rng)
         names = [{"id": f"s{i}", "username": rng.choice(WORDS) + rng.choice(WORDS) + str(i)} for i in range(2565)]
-        runner.freeze(names, 2565)
+        runner.freeze([{**n, "mutual": False, "verified": False, "protected": False} for n in names], 2565)
         for _ in range(40):
             for _action in ("block", "unblock"):
                 step = runner.next()

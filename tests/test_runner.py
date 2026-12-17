@@ -19,7 +19,7 @@ class Clock:
 def make(tmp_path, n=3):
     clock = Clock()
     runner = Runner(tmp_path / "run", clock=clock, rng=random.Random(1))
-    runner.freeze([{"id": str(100 + i), "username": f"acct{i}"} for i in range(n)], n)
+    runner.freeze([{"id": str(100 + i), "username": f"acct{i}", "mutual": "false", "verified": "false", "protected": "false"} for i in range(n)], n)
     return runner, clock
 
 
@@ -79,7 +79,8 @@ def test_unblock_is_never_skipped_and_retries_three_times(tmp_path):
     assert (first.action, first.seq, first.wait_s) == ("unblock", "1", 10.0)
     assert runner.record("1", "unblock", False, "timeout").action == "unblock"
     third = runner.record("1", "unblock", False, "timeout")
-    assert third.action == "STOP" and "still blocked" in third.reason
+    assert third.action == "unblock" and third.seq == "1"  # cleanup stays available while stopped
+    assert (runner.dir / "STOP").exists() and "still blocked" in (runner.dir / "STOP").read_text()
     assert runner.stats()["blocked_not_unblocked"] == 1
 
 
@@ -112,7 +113,7 @@ def test_done_and_stats(tmp_path):
     assert runner.stats() == {"targets": 2, "done": 2, "block_failed": 0, "blocked_not_unblocked": 0,
                               "remaining": 0, "stopped": False}
     lines = [json.loads(x) for x in (runner.dir / "journal.jsonl").read_text().splitlines()]
-    assert [x["action"] for x in lines] == ["freeze", "block", "unblock", "block", "unblock"]
+    assert [x["action"] for x in lines if x["action"] != "dispatch"] == ["freeze", "block", "unblock", "block", "unblock"]
 
 
 def test_purge_after_thirty_days_only(tmp_path):
@@ -126,3 +127,68 @@ def test_purge_after_thirty_days_only(tmp_path):
     assert runner.purge() == []
     clock.now += 2 * 86400
     assert runner.purge() == ["targets.csv", "journal.jsonl"]
+
+
+CLEAR = {"mutual": "false", "verified": "false", "protected": "false"}
+
+
+@pytest.mark.parametrize("row", [
+    {"id": "1", "username": "a"},
+    {"id": "1", "username": "a", "mutual": "false", "verified": "false"},
+    {"id": "1", "username": "a", **CLEAR, "protected": ""},
+    {"id": "1", "username": "a", **CLEAR, "verified": "unknown"},
+])
+def test_freeze_fails_closed_on_missing_or_unclear_guard_fields(tmp_path, row):
+    with pytest.raises(RunError):
+        Runner(tmp_path / "g").freeze([row], 1)
+    assert not (tmp_path / "g" / "targets.csv").exists()
+
+
+def test_stop_during_an_in_flight_block_still_journals_its_outcome(tmp_path):
+    runner, clock = make(tmp_path, n=2)
+    assert runner.next().action == "block"
+    runner.stop("by hand")
+    stopped = runner.next()
+    assert stopped.action == "STOP" and "in flight" in stopped.reason
+    step = runner.record("1", "block", True, '{"data":{"blocking":true}}')
+    assert (step.action, step.seq) == ("unblock", "1")
+    assert runner.stats()["blocked_not_unblocked"] == 1
+    clock.now += 31 * 86400
+    with pytest.raises(RunError):
+        runner.purge()
+    assert (runner.dir / "journal.jsonl").exists()
+    done = runner.record("1", "unblock", True, '{"data":{"blocking":false}}')
+    assert done.action == "STOP"
+    assert runner.stats()["blocked_not_unblocked"] == 0
+    clock.now += 31 * 86400
+    assert runner.purge() == ["targets.csv", "journal.jsonl", "STOP"]
+
+
+def test_an_unrecorded_in_flight_block_blocks_purge(tmp_path):
+    runner, clock = make(tmp_path, n=2)
+    runner.next()
+    runner.stop("by hand")
+    clock.now += 31 * 86400
+    with pytest.raises(RunError):
+        runner.purge()
+
+
+def test_cleanup_unblock_after_a_429_stop(tmp_path):
+    runner, _ = make(tmp_path, n=2)
+    runner.record("1", "block", True, "ok")
+    step = runner.record("1", "unblock", False, "HTTP 429 Too Many Requests")
+    assert step.action == "unblock" and step.seq == "1" and "cleanup" in step.reason
+    again = runner.record("1", "unblock", False, "timeout")
+    assert (again.action, again.seq) == ("unblock", "1")
+    final = runner.record("1", "unblock", True, '{"data":{"blocking":false}}')
+    assert final.action == "STOP"
+    assert runner.stats()["blocked_not_unblocked"] == 0
+    with pytest.raises(RunError):
+        runner.record("2", "block", True, "ok")  # no new block while stopped
+
+
+def test_a_new_block_is_not_recorded_after_stop_unless_dispatched(tmp_path):
+    runner, _ = make(tmp_path, n=2)
+    runner.stop("by hand")
+    with pytest.raises(RunError):
+        runner.record("1", "block", True, "ok")

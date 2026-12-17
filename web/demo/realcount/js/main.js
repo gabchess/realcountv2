@@ -2,7 +2,7 @@
 import { reveal } from "./reveal.js";
 import { draw } from "./unit-chart.js";
 import { fmt, shortDate } from "./format.js";
-import { classes, flagRows, flaggedFor, ledger, progress, recencyRows } from "./selectors.js";
+import { classes, flagRows, flaggedFor, ledger, progress, recencyRows, stoppedDetail } from "./selectors.js";
 import { barList, bind, classLegend, runLog } from "./views.js";
 import { scoreRows, summarize } from "./audit.js";
 import { toSnapshot } from "./upload.js";
@@ -57,6 +57,8 @@ function renderRun(run, forced) {
   bind(document, { runState: label[state] || state, done: fmt(p.done), listSize: fmt(p.size),
     remaining: fmt(p.remaining), failed: fmt(run.failed), pace: run.pace_text,
     stopReason: run.stop_reason || "kill switch" });
+  $("#stopped-detail").textContent = stoppedDetail(run);
+  document.body.dataset.stillBlocked = String(stoppedDetail(run) !== "Every account on the list is finished.");
   const bar = $("#run-progress");
   bar.setAttribute("aria-valuenow", String(p.done));
   bar.setAttribute("aria-valuemax", String(p.size));
@@ -83,7 +85,7 @@ function wireUpload(rules, owner) {
     }
   });
   $("#reset").addEventListener("click", () => {
-    renderAudit(owner, rules, "Sample: my own audit, aggregate counts");
+    renderAudit(owner, rules, "Sample: my audit, aggregate counts");
     document.body.dataset.source = "owner";
     $("#reset").hidden = true;
     input.value = "";
@@ -99,7 +101,7 @@ async function main() {
   try {
     const [snapshot, run, rules] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json")]);
     if (state === "empty") { document.body.dataset.state = "empty"; return; }
-    renderAudit(snapshot, rules, "Sample: my own audit, aggregate counts");
+    renderAudit(snapshot, rules, "Sample: my audit, aggregate counts");
     renderRun(run, state);
     wireUpload(rules, snapshot);
     document.body.dataset.state = "ready";

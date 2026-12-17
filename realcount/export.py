@@ -16,7 +16,7 @@ from . import signals
 MASK = "\u2022" * 5
 BRT = timezone(timedelta(hours=-3), "BRT")
 RECENT_STEPS = 12
-PACE_TEXT = "30 to 40 s between accounts, 5 to 20 s from block to unblock"
+PACE_TEXT = "30 to 40 s between accounts"
 _HANDLE = re.compile(r"@[A-Za-z0-9_]{2,}")
 _ID = re.compile(r"(?<![0-9.])[0-9]{8,}(?![0-9.])")
 _PATH = re.compile(r"/(home|Users|root|workspace)/")
@@ -92,9 +92,14 @@ def run_snapshot(targets: list[Mapping], journal: Iterable[Mapping], *, stop_rea
                       "result": "removed" if unblock else "check_needed"})
     steps.sort(key=lambda s: s["seq"])
     done = sum(s["result"] == "removed" for s in steps)
+    # Blocked and not yet unblocked, including a block whose unblock has not been recorded at all.
+    still_blocked = sum(1 for acts in by_seq.values()
+                        if any(e["status"] == "OK" for e in acts.get("block", ()))
+                        and not any(e["status"] == "OK" for e in acts.get("unblock", ())))
     state = ("stopped" if stop_reason else "idle" if not by_seq
              else "done" if len(by_seq) == len(targets) and done + failed == len(targets) else "running")
     snap = {"state": state, "list_size": len(targets), "done": done, "failed": failed,
+            "blocked_not_unblocked": still_blocked,
             "stop_reason": stop_reason, "pace_text": PACE_TEXT, "updated_at": updated_at,
             "recent": list(reversed(steps[-RECENT_STEPS:]))}
     assert_public(snap)

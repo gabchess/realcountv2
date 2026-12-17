@@ -6,10 +6,6 @@
 # logs
 *.log
 
-node_modules
-*.local
-dist
-
 # editor
 .vscode/*
 !.vscode/extensions.json
@@ -42,7 +38,3 @@ journal.jsonl
 scored.json
 scored.csv
 followers.json
-
-# leftovers from the removed browser app build
-.wrangler/
-src/routeTree.gen.ts

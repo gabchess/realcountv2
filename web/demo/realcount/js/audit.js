@@ -6,7 +6,11 @@ const INACTIVE = new Set(["60_179", "180_364", "365plus", "never_posted"]);
 const RECENCY = ["lt30", "30_59", "60_179", "180_364", "365plus", "never_posted", "unknown", "protected_unknown"];
 
 const postCount = (m) => ("post_count" in m ? m.post_count : m.tweet_count);
-export const isMutual = (u) => (u.connection_status || []).includes("following");
+// null when the guard was not observed, so an unknown guard keeps the account (as in realcount/audit.py).
+export const isMutual = (u) =>
+  Array.isArray(u.connection_status) && u.connection_status.every((v) => typeof v === "string")
+    ? u.connection_status.includes("following") : null;
+const observedBool = (v) => (typeof v === "boolean" ? v : null);
 
 export function lastPost(user, postTimes) {
   const id = user.most_recent_post_id;
@@ -52,7 +56,7 @@ export function scoreRows(snapshot, rules) {
     const scored = scoreAccount(observation(user, last), asOf, rules);
     const recency = recencyBucket(user, last, asOf);
     return {
-      id: user.id, username: user.username, verified: !!user.verified, protected: !!user.protected,
+      id: user.id, username: user.username, verified: observedBool(user.verified), protected: observedBool(user.protected),
       mutual: isMutual(user), recency, inactive_60: INACTIVE.has(recency), score: scored.score,
       tier: scored.tier, flags: scored.flags, bot_class: botClass(scored, rules),
     };
@@ -60,7 +64,7 @@ export function scoreRows(snapshot, rules) {
 }
 
 const isFlagged = (r) => r.bot_class === "likely_bot" || r.inactive_60;
-const isKept = (r) => r.mutual || r.verified || r.protected;
+const isKept = (r) => [r.mutual, r.verified, r.protected].some((v) => v !== false);
 const count = (rows, test) => rows.reduce((n, r) => n + (test(r) ? 1 : 0), 0);
 
 export function summarize(rows, snapshotUtc) {
@@ -73,8 +77,8 @@ export function summarize(rows, snapshotUtc) {
     owner_handle: null, snapshot_utc: snapshotUtc, total_audited: rows.length,
     inactive_60: inactive, likely_bot: likely, likely_bot_and_inactive_60: both,
     flagged: inactive + likely - both, not_flagged: rows.length - (inactive + likely - both),
-    mutuals: count(rows, (r) => r.mutual), verified: count(rows, (r) => r.verified),
-    protected: count(rows, (r) => r.protected),
+    mutuals: count(rows, (r) => r.mutual === true), verified: count(rows, (r) => r.verified === true),
+    protected: count(rows, (r) => r.protected === true),
     flagged_guarded: count(rows, (r) => isFlagged(r) && isKept(r)),
     removal_pool: count(rows, (r) => isFlagged(r) && !isKept(r)),
     recency: Object.fromEntries(RECENCY.map((b) => [b, count(rows, (r) => r.recency === b)])),

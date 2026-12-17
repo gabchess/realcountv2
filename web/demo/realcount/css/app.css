@@ -101,3 +101,12 @@ html.nojs .toggles, html.nojs .actions, html.nojs #run-progress { display: none;
   .masthead .link { margin-left: 0; }
 }
 @media print { .toggles, .actions, .live, .skip, #run-progress { display: none; } html { background: #fff; } }
+
+.stack-list { margin: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s-8); }
+.stack-list div { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--rule); }
+.stack-list dt { color: var(--muted); font-size: var(--fs-label); padding-top: 2px; }
+.stack-list dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .stack-list { grid-template-columns: 1fr; }
+  .stack-list div { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); }
+}

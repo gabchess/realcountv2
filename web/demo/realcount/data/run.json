@@ -3,8 +3,9 @@
   "list_size": 2565,
   "done": 40,
   "failed": 0,
+  "blocked_not_unblocked": 0,
   "stop_reason": null,
-  "pace_text": "30 to 40 s between accounts, 5 to 20 s from block to unblock",
+  "pace_text": "30 to 40 s between accounts",
   "updated_at": "2026-12-17T15:33:44.000Z",
   "recent": [
     {
