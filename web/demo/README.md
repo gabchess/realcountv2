@@ -7,7 +7,7 @@ Static demo served at /realcount/. Plain HTML, CSS and ES modules: no framework,
 | File | What it holds |
 | --- | --- |
 | realcount/data/snapshot.json | Aggregate counts from the owner's own audit, written by realcount pipeline export web. |
-| realcount/data/run.json | A synthetic run with masked handles, written by scripts/make_web_demo.py. |
+| realcount/data/run.json | The removal run with masked handles, written by realcount pipeline export web. |
 | realcount/data/rules.json | Scorer constants generated from realcount/signals.py. |
 | realcount/data/sample-followers.csv | 240 synthetic followers for the upload. |
 
