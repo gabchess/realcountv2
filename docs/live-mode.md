@@ -7,7 +7,7 @@ realcount live --help
 realcount live estimate --followers 5000 --page-size 100 --max-pages 50
 ```
 
-At the standard category price of $0.010 per user, 5,000 follower resources alone cost an estimated $50. This example gives a $105.01 upper bound for the three lists and identity. The block list uses $0.001 per resource. A short page can lead to another page. The page limit applies to each list traversal. The adapter requests no Post expansions and assumes no owned-read discount. Check current prices and available credits in your developer console before granting a budget. [X pricing](https://docs.x.com/x-api/getting-started/pricing)
+At the standard category price of $0.010 per user, 5,000 follower resources alone cost an estimated $50. This example gives a $105.01 upper bound for the three lists and identity. The block list uses $0.001 per resource. A short page can lead to another page. The page limit applies to each list traversal. The adapter requests no Post expansions. Reading your own followers with your own app may bill as an Owned Read at $0.001 per user; the output shows that figure as owned_read_estimate_usd, and the ceilings stay at the standard rate. Check current prices and available credits in your developer console before granting a budget. [X pricing](https://docs.x.com/x-api/getting-started/pricing)
 
 ## Configure user grants
 
@@ -36,7 +36,7 @@ $review.accounts
 $review.limitation
 ```
 
-Pass repeatable `--allowlisted-id` and `--engaged-id` options to ingest for known fans. The ledger retains these safeguards across refreshes. Each selected ID must appear among your followers. Its profile must show that the account is unverified and unprotected. Mutuals and accounts you already block can appear in the plan with `eligible_for_review: false`. You cannot approve those rows. Engagement and allowlist coverage depend on the IDs you supplied. Recent posting remains unknown. The plan does not rank followers or infer arrival dates from page order.
+Pass repeatable `--allowlisted-id` and `--engaged-id` options to ingest for known fans. The ledger retains these safeguards across refreshes. Each selected ID must appear among your followers. Its profile must show that the account is unverified and unprotected. Mutuals and accounts you already block can appear in the plan with `eligible_for_review: false`. You cannot approve those rows. Engagement and allowlist coverage depend on the IDs you supplied. The plan does not rank followers or infer arrival dates from page order. To score the snapshot, run realcount live audit; it prints aggregate counts from realcount.signals and makes no request.
 
 Check each target's engagement and your allowlist before clearing it. Blocking removes follow links in both directions. The person can follow you again once you unblock them. X also provides a manual Remove this follower command. [X follower controls](https://help.x.com/en/using-x/following-faqs)
 
@@ -103,3 +103,7 @@ After a crash with no saved block response, recovery sets the next start deadlin
 The current user's home directory contains `.realcount/data/live/<owner-id>.rl`. Relate stores snapshot pages and each decision with its manual clearance. The graph links each attempt and recovery observation to its target. The adjacent SQLite file reserves spend before every potentially billable request, including the first identity lookup. It can exist after an unsuccessful identity check. Only a matching identity creates the live graph. Close all clients before backing up the two files together. A file lock serializes owner operations through dispatch and persistence.
 
 The spending cap and daily quota apply to each X owner within one local user account on one machine. Deleting the owner files erases local history, and an older backup can restore only what it contains. Protect the backups and directory permissions. Synthetic tests exercise the HTTP adapter and CLI consent, with separate processes for locking and crash recovery. Live grant access and endpoint entitlements remain unverified. The tests establish no provider billing or read-after-write guarantees.
+
+## Write access
+
+POST and DELETE /2/users/:id/blocking are Enterprise-only for self-serve apps, so execute and recover may get a 403 on Pay-per-use. The paced runner in [soft-block-runner.md](soft-block-runner.md) works with any transport that can block and unblock.

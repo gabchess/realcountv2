@@ -1,0 +1,114 @@
+// Entry point: load the static snapshots, render, and wire the rule toggles and the upload.
+import { reveal } from "./reveal.js";
+import { draw } from "./unit-chart.js";
+import { fmt, shortDate } from "./format.js";
+import { classes, flagRows, flaggedFor, ledger, progress, recencyRows, stoppedDetail } from "./selectors.js";
+import { barList, bind, classLegend, runLog } from "./views.js";
+import { scoreRows, summarize } from "./audit.js";
+import { toSnapshot } from "./upload.js";
+
+const DATA = new URL("../data/", import.meta.url);
+const $ = (sel) => document.querySelector(sel);
+const STATES = ["loading", "empty", "running", "done", "stopped"];
+
+async function load(name) {
+  const res = await fetch(new URL(name, DATA));
+  if (!res.ok) throw new Error(name + " " + res.status);
+  return res.json();
+}
+
+function renderAudit(s, rules, source) {
+  const c = classes(s);
+  const l = ledger(s);
+  bind(document, {
+    ...classLegend(c, s.total_audited), total: fmt(s.total_audited), flagged: fmt(l.flagged),
+    notFlaggedTotal: fmt(l.notFlagged), approved: fmt(l.approved), kept: fmt(l.kept), guarded: fmt(l.guarded),
+    inactive60: fmt(s.inactive_60), likelyBot: fmt(s.likely_bot), both: fmt(s.likely_bot_and_inactive_60),
+    snapshotAt: shortDate(s.snapshot_utc), source,
+    scoring: rules.module + " " + rules.version,
+  });
+  const canvas = $("#units");
+  canvas.setAttribute("aria-label", fmt(s.total_audited) + " followers: " + fmt(c.notFlagged) + " not flagged, "
+    + fmt(c.inactiveOnly) + " inactive 60+ days only, " + fmt(c.bot) + " likely bots");
+  reveal({ digits: $("#count"), status: $("#count-status"), from: s.total_audited, to: s.not_flagged,
+    onFrame: (lit) => draw(canvas, c, { lit }) });
+  barList($("#recency"), recencyRows(s));
+  barList($("#flags"), flagRows(s, rules));
+  syncRules(s);
+  document.querySelectorAll(".toggle[data-rule]").forEach((t) => { t.onclick = () => {
+    t.setAttribute("aria-pressed", String(t.getAttribute("aria-pressed") !== "true"));
+    syncRules(s);
+  }; });
+  window.onresize = () => draw(canvas, c);
+}
+
+function syncRules(s) {
+  const on = Object.fromEntries([...document.querySelectorAll(".toggle[data-rule]")]
+    .map((t) => [t.dataset.rule, t.getAttribute("aria-pressed") === "true"]));
+  $("#flagged-live").textContent = fmt(flaggedFor(s, on));
+  $("#both-note").hidden = !(on.inactive && on.bot);
+}
+
+function renderRun(run, forced) {
+  const state = forced || run.state;
+  document.body.dataset.run = state;
+  const p = progress(state === "done" ? { ...run, done: run.list_size } : run);
+  const label = { idle: "Not started", running: "In progress", done: "Finished", stopped: "Stopped", empty: "Not started", loading: "Waiting" };
+  bind(document, { runState: label[state] || state, done: fmt(p.done), listSize: fmt(p.size),
+    remaining: fmt(p.remaining), failed: fmt(run.failed), pace: run.pace_text,
+    stopReason: run.stop_reason || "kill switch" });
+  $("#stopped-detail").textContent = stoppedDetail(run);
+  document.body.dataset.stillBlocked = String(stoppedDetail(run) !== "Every account on the list is finished.");
+  const bar = $("#run-progress");
+  bar.setAttribute("aria-valuenow", String(p.done));
+  bar.setAttribute("aria-valuemax", String(p.size));
+  bar.querySelector("i").style.width = Math.max(state === "idle" ? 0 : 1, 100 * p.ratio) + "%";
+  runLog($("#run-log"), state === "empty" || state === "idle" ? { recent: [] } : run);
+}
+
+function wireUpload(rules, owner) {
+  const input = $("#upload");
+  const error = $("#upload-error");
+  input.addEventListener("change", async () => {
+    error.textContent = "";
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const snapshot = toSnapshot(await file.text(), file.name);
+      const s = summarize(scoreRows(snapshot, rules), snapshot.fetched_at);
+      renderAudit({ ...s, approved_for_removal: null, flagged_kept: null }, rules, "Your file, scored in this browser");
+      document.body.dataset.source = "upload";
+      $("#reset").hidden = false;
+      $("#audit").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    } catch (e) {
+      error.textContent = e.message || "Could not read that file.";
+    }
+  });
+  $("#reset").addEventListener("click", () => {
+    renderAudit(owner, rules, "Sample: my audit, aggregate counts");
+    document.body.dataset.source = "owner";
+    $("#reset").hidden = true;
+    input.value = "";
+  });
+}
+
+async function main() {
+  document.documentElement.classList.remove("nojs");
+  const forced = new URLSearchParams(location.search).get("state");
+  const state = STATES.includes(forced) ? forced : null;
+  document.body.dataset.state = "loading";
+  if (state === "loading") return;
+  try {
+    const [snapshot, run, rules] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json")]);
+    if (state === "empty") { document.body.dataset.state = "empty"; return; }
+    renderAudit(snapshot, rules, "Sample: my audit, aggregate counts");
+    renderRun(run, state);
+    wireUpload(rules, snapshot);
+    document.body.dataset.state = "ready";
+  } catch (e) {
+    document.body.dataset.state = "empty";
+    $("#empty-reason").textContent = "The snapshot did not load.";
+  }
+}
+
+main();

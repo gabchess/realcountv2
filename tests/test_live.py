@@ -876,3 +876,21 @@ def test_live_commands_reject_arbitrary_database_before_opening_it(tmp_path, sub
             assert result.returncode == 2, result.stderr
             assert "No such option: --database" in result.stderr
             assert fixture.read_bytes() == before
+
+
+def test_audit_scores_the_ingested_snapshot_without_writes(case):
+    from realcount.audit import score_rows, summarize
+    case.wire.followers = [
+        {"id": "202", "username": "quiet", "verified": False, "protected": False, "description": "",
+         "created_at": "2020-01-01T00:00:00Z", "public_metrics": {"followers_count": 1, "following_count": 1,
+                                                                  "post_count": 0},
+         "profile_image_url": "https://pbs.example/default_profile_images/a.png"},
+        {"id": "203", "username": "active", "verified": False, "protected": False, "description": "hi"},
+    ]
+    case.wire.following = [{"id": "203"}]
+    case.live().ingest(case.limits)
+    data = case.live().audit_input()
+    assert [u["connection_status"] for u in data["users"]] == [[], ["following"]]
+    summary = summarize(score_rows(data), data["fetched_at"])
+    assert summary["likely_bot"] == 1 and summary["mutuals"] == 1 and summary["total_audited"] == 2
+    assert not [c for c in case.wire.calls if c[0] in ("POST", "DELETE")]

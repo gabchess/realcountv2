@@ -423,7 +423,7 @@ def test_missing_store_points_to_demo_on_the_original_database(tmp_path, subtest
     command_section = help_output.partition("\nCommands:\n")[2]
     commands = re.findall(r"^  ([\w-]+)(?: |$)", command_section, re.MULTILINE)
     # Only synthetic store consumers accept a caller-selected .rl path.
-    consumers = [command for command in commands if command not in ("demo", "live")]
+    consumers = [command for command in commands if command not in ("demo", "live", "pipeline")]
     assert consumers, f"No store consumers found in realcount --help:\n{help_output}"
 
     for command in consumers:

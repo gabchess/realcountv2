@@ -9,6 +9,7 @@ import typer
 
 from . import graph
 from .live_cli import app as live_app
+from .pipeline_cli import audit_app, export_app, run_app
 from .demo_data import DEFAULT_SEED
 from .graph import (DEFAULT_DATABASE, DemoStoreError, bios_store, build_demo, cluster_store, inspect_store,
                     protect_store, explain_account, read_report_inputs, score_store, search_bios, SEARCH_LIMIT)
@@ -16,8 +17,14 @@ from .explain import render_explanation
 from .report import build_report, render_text
 from .values import json_value
 
-app = typer.Typer(no_args_is_help=True, help="Build, score and inspect a synthetic follower graph.")
+app = typer.Typer(no_args_is_help=True, help="Audit X followers: synthetic graph demo, real snapshot scoring and an approval-gated runner.")
 app.add_typer(live_app, name="live")
+pipeline_app = typer.Typer(no_args_is_help=True,
+                          help="Real follower data: score a snapshot, run an approved list, export for the web.")
+pipeline_app.add_typer(audit_app, name="audit")
+pipeline_app.add_typer(run_app, name="run")
+pipeline_app.add_typer(export_app, name="export")
+app.add_typer(pipeline_app, name="pipeline")
 
 
 @app.command()

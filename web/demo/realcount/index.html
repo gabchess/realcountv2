@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en" class="nojs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>RealCount demo · X follower audit</title>
+<meta name="description" content="Interactive RealCount demo on aggregate and synthetic data. Score your own follower file in the browser.">
+<link rel="icon" href="/realcount/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/realcount/css/tokens.css">
+<link rel="stylesheet" href="/realcount/css/app.css">
+<script type="module" src="/realcount/js/main.js"></script>
+</head>
+<body data-state="loading" data-source="owner">
+<a class="skip" href="#audit">Skip to the audit</a>
+<header class="masthead">
+  <a class="brand" href="/realcount/">RealCount</a>
+  <span class="meta">@gabe_onchain · snapshot <span data-bind="snapshotAt">17 Dec 2026</span></span>
+  <a class="meta link" href="https://github.com/gabchess/realcountv2">Source on GitHub</a>
+</header>
+
+<main>
+<section class="hero" id="audit" aria-labelledby="h-title">
+  <p class="eyebrow" data-bind="source">Sample: my audit, aggregate counts</p>
+  <h1 id="h-title">I took a census of my X followers.</h1>
+  <p class="lede">I built RealCount, an open-source follower audit for X. Of my 5,235 followers, 2,216 are not flagged, and I approve a list before any removal.</p>
+  <div class="count">
+    <span class="was num" data-bind="total">5,235</span>
+    <span class="now num" id="count" aria-hidden="true">2,216</span>
+    <span class="count-lab">not flagged</span>
+    <span class="sr-only" id="count-status" role="status" aria-live="polite"></span>
+  </div>
+  <figure class="units-fig">
+    <div class="units-box"><canvas id="units" role="img" aria-label="5,235 followers: 2,216 not flagged, 2,426 inactive 60+ days only, 593 likely bots"></canvas></div>
+    <figcaption>
+      <ul class="legend">
+        <li><i class="sw tone-real"></i>Not flagged <b class="num" data-bind="notFlagged">2,216</b> <span class="muted num" data-bind="notFlaggedPct">42.3%</span></li>
+        <li><i class="sw tone-inactive"></i>Inactive 60+ days only <b class="num" data-bind="inactiveOnly">2,426</b> <span class="muted num" data-bind="inactiveOnlyPct">46.3%</span></li>
+        <li><i class="sw tone-bot"></i>Likely bot <b class="num" data-bind="bot">593</b> <span class="muted num" data-bind="botPct">11.3%</span></li>
+      </ul>
+      <p class="note">One tick per follower. Scores are heuristics.</p>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="panel" aria-labelledby="h-rules">
+  <h2 id="h-rules">Flag rules</h2>
+  <div class="toggles">
+    <button class="toggle" type="button" data-rule="inactive" aria-pressed="true">Inactive 60+ days <span class="num" data-bind="inactive60">3,011</span></button>
+    <button class="toggle" type="button" data-rule="bot" aria-pressed="true">Likely bot <span class="num" data-bind="likelyBot">593</span></button>
+  </div>
+  <p class="flagged-line"><b class="num" id="flagged-live">3,019</b> flagged <span id="both-note">(<span class="num" data-bind="both">585</span> match both rules and count once)</span></p>
+</section>
+
+<section class="panel ledger-panel" aria-labelledby="h-ledger">
+  <h2 id="h-ledger">The ledger</h2>
+  <dl class="ledger">
+    <div><dt>Followers audited</dt><dd class="num" data-bind="total">5,235</dd></div>
+    <div><dt>Flagged</dt><dd class="num">&minus; <span data-bind="flagged">3,019</span></dd></div>
+    <div class="sum"><dt>Not flagged</dt><dd class="num" data-bind="notFlaggedTotal">2,216</dd></div>
+    <div class="owner-only"><dt>Approved removal <small>my list, by hand</small></dt><dd class="num" data-bind="approved">2,565</dd></div>
+    <div class="owner-only"><dt>Flagged, kept <small><span class="num" data-bind="guarded">453</span> mutual, verified or protected, plus 1 removed in the pre-run test</small></dt><dd class="num" data-bind="kept">454</dd></div>
+  </dl>
+</section>
+
+<section class="panel two" aria-label="Breakdown">
+  <div><h2>Last post</h2><div class="bars" id="recency"></div></div>
+  <div><h2>Flags raised</h2><div class="bars" id="flags"></div></div>
+</section>
+
+<section class="panel" aria-labelledby="h-method">
+  <h2 id="h-method">How it works</h2>
+  <ol class="steps">
+    <li><b>Read</b><span>X API v2, read-only. Profile, counts and the most recent post id.</span></li>
+    <li><b>Score</b><span>Python heuristics in realcount.signals.</span></li>
+    <li><b>Approval gate</b><span>I review the list and freeze it. Mutual, verified and protected accounts never qualify.</span></li>
+    <li><b>Approved removal</b><span>Paced, 30 to 40 s between accounts, only from my frozen list. Any 429, 403 or 401 stops the run.</span></li>
+    <li><b>Journal</b><span>JSONL, one line per write. A STOP file halts it at once.</span></li>
+    <li><b>Clean census</b><span>Followers not flagged, plus the flagged ones I kept.</span></li>
+  </ol>
+</section>
+
+<section class="panel" aria-labelledby="h-run">
+  <h2 id="h-run">Sample run <small>synthetic accounts, masked</small></h2>
+  <p class="run-line"><span class="live" aria-hidden="true"></span><b data-bind="runState">In progress</b> · <span class="num" data-bind="done">40</span> of <span class="num" data-bind="listSize">2,565</span> · <span data-bind="pace">30 to 40 s between accounts</span></p>
+  <p class="stopped-line" role="alert">Stopped: <span data-bind="stopReason">kill switch</span>. <span id="stopped-detail">Every account on the list is finished.</span></p>
+  <div class="progress" id="run-progress" role="progressbar" aria-label="Approved removals done" aria-valuemin="0" aria-valuenow="40" aria-valuemax="2565"><i></i></div>
+  <div class="table-wrap" tabindex="0">
+    <table class="log">
+      <thead><tr><th scope="col">#</th><th scope="col">Account</th><th scope="col" class="r">Wait</th><th scope="col" class="hide-sm">Done</th><th scope="col">Result</th></tr></thead>
+      <tbody id="run-log"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="h-try">
+  <h2 id="h-try">Score your own file</h2>
+  <p>CSV or JSON with any of: username, bio, created_at, followers, following, posts, default_avatar, last_post_at, mutual, verified, protected. Times need a timezone. The file stays in this browser.</p>
+  <p class="actions">
+    <label class="button"><input id="upload" type="file" accept=".csv,.json,text/csv,application/json"> Choose a file</label>
+    <a class="link" href="/realcount/data/sample-followers.csv" download>Sample CSV (synthetic)</a>
+    <button class="link" id="reset" type="button" hidden>Back to my audit</button>
+  </p>
+  <p class="error" id="upload-error" role="alert"></p>
+</section>
+
+<section class="panel empty-panel" aria-live="polite">
+  <h2>No snapshot yet</h2>
+  <p id="empty-reason">Run an audit, then export it with realcount pipeline export web.</p>
+  <p><a class="button" href="/realcount/">Reload</a></p>
+</section>
+</main>
+
+<section class="panel stack" aria-labelledby="h-stack">
+  <h2 id="h-stack">Tech Stack</h2>
+  <dl class="stack-list">
+    <div><dt>Language</dt><dd>Python 3.11+</dd></div>
+    <div><dt>CLI</dt><dd>Typer 0.29</dd></div>
+    <div><dt>Graph store (synthetic demo)</dt><dd>Relate 1.4 with Cypher queries</dd></div>
+    <div><dt>Agent access</dt><dd>Relate MCP server over stdio, read-only, with the Codex config in codex-mcp.example.toml</dd></div>
+    <div><dt>Spend ledger</dt><dd>SQLite (Python sqlite3)</dd></div>
+    <div><dt>Local dashboard</dt><dd>Streamlit 1.67 (optional)</dd></div>
+    <div><dt>X data</dt><dd>X API v2 over Python's http.client</dd></div>
+    <div><dt>Web demo</dt><dd>HTML, CSS and JavaScript ES modules with Canvas, no framework</dd></div>
+    <div><dt>Testing</dt><dd>pytest 9 and the Node.js test runner</dd></div>
+    <div><dt>CI</dt><dd>GitHub Actions</dd></div>
+    <div><dt>Secret scan</dt><dd>gitleaks in GitHub Actions</dd></div>
+    <div><dt>Hosting</dt><dd>static files on Vercel (web/demo/vercel.json)</dd></div>
+  </dl>
+</section>
+
+<footer class="foot">
+  <span>Apache-2.0 · scoring <span data-bind="scoring">realcount.signals follower-tiers-v2</span></span>
+  <a class="link" href="https://github.com/gabchess/realcountv2">github.com/gabchess/realcountv2</a>
+</footer>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "owner_handle": "gabe_onchain",
+  "snapshot_utc": "2026-12-17T14:12:14.908Z",
+  "scoring": {
+    "module": "realcount.signals",
+    "version": "follower-tiers-v2",
+    "threshold": 2,
+    "min_dimensions": 2
+  },
+  "total_audited": 5235,
+  "inactive_60": 3011,
+  "likely_bot": 593,
+  "likely_bot_and_inactive_60": 585,
+  "flagged": 3019,
+  "not_flagged": 2216,
+  "mutuals": 854,
+  "verified": 851,
+  "protected": 210,
+  "flagged_guarded": 453,
+  "removal_pool": 2566,
+  "recency": {
+    "lt30": 1974,
+    "30_59": 250,
+    "60_179": 531,
+    "180_364": 513,
+    "365plus": 1961,
+    "never_posted": 6,
+    "unknown": 0,
+    "protected_unknown": 0
+  },
+  "flag_counts": {
+    "dormant_90d": 2804,
+    "empty_bio": 673,
+    "digit_handle": 134,
+    "default_avatar": 40,
+    "spam_bio": 37,
+    "follow_farm": 20,
+    "never_posted": 6
+  },
+  "approved_for_removal": 2565,
+  "flagged_kept": 454
+}

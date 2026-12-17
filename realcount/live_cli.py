@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 
+from .audit import score_rows, summarize
 from .live import ExecutionStopped, Live, Limits, estimate
 from .x_api import LiveError
 
@@ -85,6 +86,14 @@ def execute(owner_id: Owner, confirm: bool = False, cap_usd: str | None = None,
     except LiveError as cause:
         raise ExecutionStopped(cause, service.owner) from None
     return service.execute(limits, confirm=confirm, prompt=typed, resume=resume)
+
+
+@app.command()
+@output
+def audit(owner_id: Owner):
+    """Score the last local snapshot with realcount.signals. Prints aggregate counts only."""
+    data = Live(owner_id).audit_input()
+    return summarize(score_rows(data), data["fetched_at"])
 
 
 @app.command()

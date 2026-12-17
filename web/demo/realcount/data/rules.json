@@ -1,0 +1,54 @@
+{
+  "version": "follower-tiers-v2",
+  "module": "realcount.signals",
+  "threshold": 2,
+  "min_dimensions": 2,
+  "lexicon": [
+    "giveaway",
+    "dm for promo",
+    "crypto signals",
+    "onlyfans"
+  ],
+  "signals": [
+    {
+      "code": "dormant_90d",
+      "label": "Last post older than 90 days",
+      "dimension": "activity"
+    },
+    {
+      "code": "never_posted",
+      "label": "Never posted",
+      "dimension": "activity"
+    },
+    {
+      "code": "default_avatar",
+      "label": "No profile photo",
+      "dimension": "avatar"
+    },
+    {
+      "code": "empty_bio",
+      "label": "Empty bio",
+      "dimension": "bio"
+    },
+    {
+      "code": "spam_bio",
+      "label": "Promo-style bio",
+      "dimension": "bio"
+    },
+    {
+      "code": "digit_handle",
+      "label": "Letters followed by 6+ digits",
+      "dimension": "handle"
+    },
+    {
+      "code": "follow_farm",
+      "label": "High following-to-follower ratio",
+      "dimension": "follow_counts"
+    },
+    {
+      "code": "brand_new",
+      "label": "Account younger than 30 days",
+      "dimension": "age"
+    }
+  ]
+}
