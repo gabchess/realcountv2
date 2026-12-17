@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+      - name: Install RealCount
+        run: python -m pip install -e .
       - name: Synthetic data and parity fixture are current
         run: python scripts/make_web_demo.py --check
       - name: Browser scorer parity and view tests
