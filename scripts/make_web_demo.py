@@ -3,8 +3,9 @@
   python scripts/make_web_demo.py          write the files
   python scripts/make_web_demo.py --check  exit 1 if any committed file is stale
 
-Everything here is synthetic and seeded. snapshot.json (aggregate counts of the owner's own audit)
-is written by "realcount export web" and only leak-checked here.
+Everything generated here is synthetic and seeded. snapshot.json (aggregate counts
+of the owner's own audit) and run.json (the masked removal run) are written by
+"realcount pipeline export web"; snapshot.json is only leak-checked here.
 """
 from __future__ import annotations
 
@@ -16,12 +17,10 @@ import json
 from pathlib import Path
 import random
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from realcount import audit, export  # noqa: E402
-from realcount.runner import Runner  # noqa: E402
 
 DATA = ROOT / "web" / "demo" / "realcount" / "data"
 FIXTURE = ROOT / "tests" / "fixtures" / "scoring-parity.json"
@@ -101,27 +100,9 @@ def sample_csv() -> str:
     return buffer.getvalue()
 
 
-def synthetic_run() -> dict:
-    rng = random.Random(3)
-    clock = [datetime(2026, 12, 17, 15, 0, tzinfo=timezone.utc).timestamp()]
-    with tempfile.TemporaryDirectory() as tmp:
-        runner = Runner(Path(tmp) / "run", clock=lambda: clock[0], rng=rng)
-        names = [{"id": f"s{i}", "username": rng.choice(WORDS) + rng.choice(WORDS) + str(i)} for i in range(2565)]
-        runner.freeze([{**n, "mutual": False, "verified": False, "protected": False} for n in names], 2565)
-        for _ in range(40):
-            for _action in ("block", "unblock"):
-                step = runner.next()
-                clock[0] += 1
-                nxt = runner.record(step.seq, step.action, True, '{"data":{"blocking":%s}}'
-                                    % ("true" if step.action == "block" else "false"))
-                clock[0] += nxt.wait_s
-        return export.run_snapshot(runner.targets(), runner.journal(), stop_reason=None,
-                                   updated_at=iso(datetime.fromtimestamp(clock[0], timezone.utc)))
-
-
 def outputs() -> dict[Path, str]:
     dump = lambda payload: json.dumps(payload, indent=2, ensure_ascii=False) + "\n"  # noqa: E731
-    return {DATA / "rules.json": dump(export.scoring_rules()), DATA / "run.json": dump(synthetic_run()),
+    return {DATA / "rules.json": dump(export.scoring_rules()),
             DATA / "sample-followers.csv": sample_csv(), FIXTURE: dump(parity_fixture())}
 
 
