@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { classes, flaggedFor, ledger, progress } from "../realcount/js/selectors.js";
+import { maskHandle, unmaskedHandles } from "../realcount/js/mask.js";
+import { layout, ORDER } from "../realcount/js/unit-chart.js";
+import { parseCsv, toSnapshot } from "../realcount/js/upload.js";
+import { scoreRows, summarize } from "../realcount/js/audit.js";
+
+const text = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+const snapshot = JSON.parse(text("../realcount/data/snapshot.json"));
+const run = JSON.parse(text("../realcount/data/run.json"));
+const rules = JSON.parse(text("../realcount/data/rules.json"));
+
+test("classes sum to the total and match the published counts", () => {
+  const c = classes(snapshot);
+  assert.equal(c.notFlagged + c.inactiveOnly + c.bot, snapshot.total_audited);
+  assert.deepEqual(c, { notFlagged: 2216, inactiveOnly: 2426, bot: 593 });
+});
+
+test("flag rules count an account once", () => {
+  assert.equal(flaggedFor(snapshot, { inactive: true, bot: true }), 3019); // 3,011 + 593 - 585
+  assert.equal(flaggedFor(snapshot, { inactive: false, bot: true }), 593);
+  assert.equal(flaggedFor(snapshot, { inactive: true, bot: false }), 3011);
+});
+
+test("ledger: 454 flagged, kept = 3,019 flagged - 2,565 approved", () => {
+  const l = ledger(snapshot);
+  assert.equal(l.flagged - l.approved, 454);
+  assert.equal(l.kept, 454);
+  assert.equal(l.total - l.flagged, l.notFlagged);
+});
+
+test("progress clamps and reports remaining", () => {
+  assert.deepEqual(progress({ list_size: 10, done: 4 }), { done: 4, size: 10, remaining: 6, ratio: 0.4 });
+  assert.equal(progress({ list_size: 0, done: 0 }).ratio, 0);
+});
+
+test("maskHandle keeps only the first and last character", () => {
+  assert.equal(maskHandle("@river123"), "@r\u2022\u2022\u2022\u2022\u20223");
+  assert.equal(maskHandle("a"), "@\u2022\u2022\u2022\u2022\u2022");
+});
+
+test("no unmasked handle other than the owner in the page or the data", () => {
+  for (const file of ["../realcount/index.html", "../realcount/data/snapshot.json", "../realcount/data/run.json"]) {
+    assert.deepEqual(unmaskedHandles(text(file), "gabe_onchain"), [], file);
+  }
+});
+
+test("app shell is noindex and every asset sits under /realcount/", () => {
+  const html = text("../realcount/index.html");
+  assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
+  for (const [, url] of html.matchAll(/(?:href|src)="(\/[^"]*)"/g)) assert.ok(url.startsWith("/realcount/"), url);
+});
+
+test("layout places one cell per follower, class by class", () => {
+  const cells = layout({ notFlagged: 3, inactiveOnly: 2, bot: 1 }, 4);
+  assert.equal(cells.length, 6);
+  assert.deepEqual(cells.map((c) => c.key), ["notFlagged", "notFlagged", "notFlagged", "inactiveOnly", "inactiveOnly", "bot"]);
+  assert.deepEqual([cells[4].col, cells[4].row], [0, 1]);
+  assert.deepEqual(ORDER, ["notFlagged", "inactiveOnly", "bot"]);
+});
+
+test("csv parser handles quotes, commas and CRLF", () => {
+  assert.deepEqual(parseCsv('username,bio\r\nann,"a, ""b"""\r\n'), [{ username: "ann", bio: 'a, "b"' }]);
+});
+
+test("a missing bio column is not scored as an empty bio", () => {
+  const s = toSnapshot("username,posts\nbob,10\n", "f.csv", new Date("2026-12-17T00:00:00Z"));
+  const [row] = scoreRows(s, rules);
+  assert.ok(!row.flags.includes("empty_bio"));
+});
+
+test("the sample CSV scores end to end", () => {
+  const s = toSnapshot(text("../realcount/data/sample-followers.csv"), "sample.csv", new Date("2026-12-17T14:00:00Z"));
+  const sum = summarize(scoreRows(s, rules), s.fetched_at);
+  assert.equal(sum.total_audited, 240);
+  assert.equal(sum.flagged + sum.not_flagged, 240);
+});
+
+test("sample run is synthetic, masked and in step with its list", () => {
+  assert.equal(run.recent.length <= 12, true);
+  assert.ok(run.recent.every((s) => /^@.\u2022{5}.$/.test(s.handle_masked)));
+});

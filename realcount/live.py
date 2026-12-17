@@ -285,6 +285,17 @@ class Live:
                     return {"owner": self.owner, "accounts": [], "review_token": None, "limitation": CAUTION}
             return self._review(journal, targets)
 
+    def audit_input(self):
+        """Follower rows from the last snapshot, in the X API user shape realcount.audit reads."""
+        with self.session() as (_, journal):
+            view = View(journal.events)
+            view.ready(self.clock())
+            following = view.facts["following"]
+            users = [{**row, "connection_status": ["following"] if uid in following else []}
+                     for uid, row in sorted(view.facts["followers"].items())]
+            fetched = datetime.fromtimestamp(view.snapshot["started"], timezone.utc).isoformat()
+            return {"fetched_at": fetched, "users": users, "posts": [], "errors": []}
+
     def approve(self, targets, review_token, clear_unknown):
         with self.session() as (_, journal):
             review = self._review(journal, targets)

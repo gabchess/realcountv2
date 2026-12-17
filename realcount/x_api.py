@@ -115,6 +115,32 @@ def _reject_constant(value):
     raise ValueError("Invalid JSON number")
 
 
+# Profile and activity fields the audit scores (B1). most_recent_post_id is the name the X MCP
+# connector returned on 2026-12-17; the post time comes from the id when no lookup is made.
+FOLLOWER_FIELDS = "created_at,description,most_recent_post_id,profile_image_url,protected,public_metrics,verified"
+PROFILE_STRINGS = ("created_at", "description", "profile_image_url", "most_recent_post_id")
+PUBLIC_METRICS = ("followers_count", "following_count", "post_count", "tweet_count", "listed_count")
+
+
+def profile_facts(row):
+    """Validated profile fields from one follower row. Absent fields stay absent."""
+    facts = {}
+    for key in PROFILE_STRINGS:
+        value = row.get(key)
+        if value is None:
+            continue
+        if (not isinstance(value, str) or len(value) > 4096
+                or (key == "most_recent_post_id" and not (value.isdigit() and len(value) <= 20))):
+            raise XError("Invalid X profile field on follower page.")
+        facts[key] = value
+    metrics = row.get("public_metrics")
+    if metrics is not None:
+        if not isinstance(metrics, dict) or any(type(v) is not int or v < 0 for v in metrics.values()):
+            raise XError("Invalid X public metrics on follower page.")
+        facts["public_metrics"] = {k: metrics[k] for k in PUBLIC_METRICS if k in metrics}
+    return facts
+
+
 class XClient:
     def __init__(self, token, transport=None):
         if not isinstance(token, str) or not token or not token.isascii() or not token.isprintable() or " " in token:
@@ -163,7 +189,7 @@ class XClient:
             raise LiveError("Invalid X list or page size.")
         params = {"max_results": size}
         if kind == "followers":
-            params["user.fields"] = "verified,protected"
+            params["user.fields"] = FOLLOWER_FIELDS
         if cursor is not None:
             params["pagination_token"] = cursor
         body = self._request("GET", f"/2/users/{user_id(owner)}/{kind}?" + urlencode(params))
@@ -197,6 +223,7 @@ class XClient:
                     if value is not None and type(value) is not bool:
                         raise XError("Invalid X safeguard on follower page.")
                     facts[key] = value
+                facts.update(profile_facts(row))
             observed.append(facts)
         return observed, next_token
 

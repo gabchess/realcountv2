@@ -12,6 +12,10 @@ from uuid import uuid4
 from .x_api import LiveError, user_id
 
 
+# Owned Read: your own app reading your own followers, $0.001 per user (X pricing page, 2026-12-17).
+OWNED_READ = 1000
+
+
 def units(value):
     try:
         amount = Decimal(str(value))
@@ -57,13 +61,15 @@ def estimate(followers, page_size, max_pages):
     if type(followers) is not int or not 0 <= followers <= 10**10:
         raise LiveError("Supply a nonnegative follower count up to 10 billion.")
     return {"followers": followers, "follower_resource_estimate_usd": dollars(followers * 10000),
+            "owned_read_estimate_usd": dollars(followers * OWNED_READ),
             "minimum_follower_pages": (followers + page_size - 1) // page_size,
             "maximum_pages_per_list": max_pages, "maximum_resources_per_list": page_size * max_pages,
             "identity_usd": dollars(10000),
             "list_ceilings_usd": {k: dollars(limits.page_cost(k) * max_pages)
                                   for k in ("followers", "following", "blocking")},
             "ingest_ceiling_usd": dollars(10000 + page_size * max_pages * 21000),
-            "pricing": "Standard read categories. No ownership discount. Verify rates in your X console."}
+            "pricing": ("Ceilings use the standard user read rate. Reading your own followers with your own app "
+                        "may bill as an Owned Read (owned_read_estimate_usd). Verify rates in your X console.")}
 
 
 def _safe(path):
@@ -115,6 +121,7 @@ class OwnerFiles:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.check()
         with self.lock.open("a+b") as handle:
+            os.chmod(self.lock, 0o600)
             if handle.tell() == 0:
                 handle.write(b"0")
                 handle.flush()
@@ -139,6 +146,8 @@ class Budget:
             raise LiveError("The owner reservation ledger is missing.")
         self.db = (sqlite3.connect(files.money.as_uri() + "?mode=ro", uri=True)
                    if read_only else sqlite3.connect(files.money))
+        if not read_only:
+            os.chmod(files.money, 0o600)
         try:
             with self.db:
                 if not read_only:

@@ -1,0 +1,40 @@
+/* RealCount demo tokens: the Craft Lab paper (White Construct) set used by the V2 Paper Census design.
+   Source of truth for the primitives is the site's DESIGN.md; keep these in step with it. */
+:root {
+  --c-paper: #f7f5f0;
+  --c-paper-raised: #fffdf8;
+  --c-paper-ink: #0d0f12;
+  --c-paper-muted: #4c554f;
+  --c-paper-blue: #174bbb;
+  --c-paper-red: #9c2526;
+  --c-paper-grey: #8a918c;
+  --c-paper-rule: rgba(13, 15, 18, 0.16);
+  --c-paper-unlit: rgba(13, 15, 18, 0.08);
+
+  --bg: var(--c-paper);
+  --raised: var(--c-paper-raised);
+  --ink: var(--c-paper-ink);
+  --muted: var(--c-paper-muted);
+  --accent: var(--c-paper-blue);
+  --danger: var(--c-paper-red);
+  --rule: var(--c-paper-rule);
+
+  /* data encoding: one class per follower, counted once */
+  --data-real: var(--c-paper-blue);
+  --data-inactive: var(--c-paper-grey);
+  --data-bot: var(--c-paper-red);
+  --data-unlit: var(--c-paper-unlit);
+
+  --font-sans: "Elvon Grotesk", "Geist", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-num: "Geist", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --fs-reveal: clamp(72px, 11vw, 184px);
+  --fs-display: clamp(30px, 3.4vw, 52px);
+  --fs-h2: 20px;
+  --fs-body: 15px;
+  --fs-label: 12px;
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-6: 24px; --s-8: 32px; --s-12: 48px;
+  --r-md: 4px; --hit: 44px;
+  --ease-snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-ui: 160ms;
+}

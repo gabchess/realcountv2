@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from realcount.x_api import HTTPS, LiveError, Response, XClient, XError
+from realcount.x_api import FOLLOWER_FIELDS, HTTPS, LiveError, Response, XClient, XError
 
 
 def http_response(headers, body, status=200):
@@ -121,7 +121,7 @@ def test_query_serialization_empty_page_and_private_errors():
     path = urlsplit(calls[0])
     assert path.path == "/2/users/101/followers"
     assert parse_qs(path.query) == {"max_results": ["10"], "pagination_token": ["literal&cursor"],
-                                    "user.fields": ["verified,protected"]}
+                                    "user.fields": [FOLLOWER_FIELDS]}
     def disconnected(*args):
         raise OSError("private fixture string")
     with pytest.raises(XError) as issue:
@@ -147,3 +147,22 @@ def test_http_date_cooldown_and_partial_write_acknowledgement():
     with pytest.raises(XError):
         XClient("fixture", lambda *args: encoded({"partial": True, "data": {"blocking": True}})).change(
             "101", "202", block=True)
+
+
+def test_follower_page_carries_profile_and_activity_fields():
+    row = {"id": "202", "username": "someone", "verified": False, "protected": False,
+           "created_at": "2020-01-01T00:00:00.000Z", "description": "", "most_recent_post_id": "1800000000000000000",
+           "profile_image_url": "https://pbs.example/default_profile_images/x.png",
+           "public_metrics": {"followers_count": 3, "following_count": 4, "post_count": 5}}
+    client = XClient("fixture", lambda *a: encoded({"data": [row], "meta": {"result_count": 1}}))
+    [facts], _ = client.page("101", "followers", 10)
+    assert facts == {k: v for k, v in row.items()}
+
+
+@pytest.mark.parametrize("bad", [{"created_at": 5}, {"most_recent_post_id": "12x"},
+                                 {"public_metrics": {"followers_count": -1}}, {"public_metrics": [1]}])
+def test_follower_page_rejects_malformed_profile_fields(bad):
+    row = {"id": "202", "username": "someone", **bad}
+    client = XClient("fixture", lambda *a: encoded({"data": [row], "meta": {"result_count": 1}}))
+    with pytest.raises(XError):
+        client.page("101", "followers", 10)

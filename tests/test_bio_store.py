@@ -59,6 +59,7 @@ def bio_consumers():
         "bios",     # Repairs stale bio evidence.
         "protect",  # Uses protection observations independently of bio evidence.
         "live",     # Uses the authenticated owner's separate store.
+        "pipeline", # Scores real follower snapshots and runs approved lists; no synthetic store.
     }
     arguments = {"explain": ("a",), "search-bios": ("water",)}
     consumers = [(name, *arguments.get(name, ())) for name in commands if name not in independent]

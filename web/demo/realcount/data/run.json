@@ -1,0 +1,95 @@
+{
+  "state": "running",
+  "list_size": 2565,
+  "done": 40,
+  "failed": 0,
+  "stop_reason": null,
+  "pace_text": "30 to 40 s between accounts, 5 to 20 s from block to unblock",
+  "updated_at": "2026-12-17T15:33:44.000Z",
+  "recent": [
+    {
+      "seq": 40,
+      "handle_masked": "@n•••••9",
+      "wait_s": 14,
+      "done_at_brt": "12:33",
+      "result": "removed"
+    },
+    {
+      "seq": 39,
+      "handle_masked": "@p•••••8",
+      "wait_s": 11,
+      "done_at_brt": "12:32",
+      "result": "removed"
+    },
+    {
+      "seq": 38,
+      "handle_masked": "@h•••••7",
+      "wait_s": 15,
+      "done_at_brt": "12:31",
+      "result": "removed"
+    },
+    {
+      "seq": 37,
+      "handle_masked": "@q•••••6",
+      "wait_s": 16,
+      "done_at_brt": "12:30",
+      "result": "removed"
+    },
+    {
+      "seq": 36,
+      "handle_masked": "@a•••••5",
+      "wait_s": 8,
+      "done_at_brt": "12:29",
+      "result": "removed"
+    },
+    {
+      "seq": 35,
+      "handle_masked": "@q•••••4",
+      "wait_s": 7,
+      "done_at_brt": "12:29",
+      "result": "removed"
+    },
+    {
+      "seq": 34,
+      "handle_masked": "@i•••••3",
+      "wait_s": 8,
+      "done_at_brt": "12:28",
+      "result": "removed"
+    },
+    {
+      "seq": 33,
+      "handle_masked": "@r•••••2",
+      "wait_s": 9,
+      "done_at_brt": "12:27",
+      "result": "removed"
+    },
+    {
+      "seq": 32,
+      "handle_masked": "@r•••••1",
+      "wait_s": 20,
+      "done_at_brt": "12:26",
+      "result": "removed"
+    },
+    {
+      "seq": 31,
+      "handle_masked": "@f•••••0",
+      "wait_s": 11,
+      "done_at_brt": "12:25",
+      "result": "removed"
+    },
+    {
+      "seq": 30,
+      "handle_masked": "@l•••••9",
+      "wait_s": 15,
+      "done_at_brt": "12:25",
+      "result": "removed"
+    },
+    {
+      "seq": 29,
+      "handle_masked": "@p•••••8",
+      "wait_s": 20,
+      "done_at_brt": "12:24",
+      "result": "removed"
+    }
+  ]
+}
