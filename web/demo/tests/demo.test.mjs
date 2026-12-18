@@ -6,11 +6,14 @@ import { maskHandle, unmaskedHandles } from "../realcount/js/mask.js";
 import { layout, ORDER } from "../realcount/js/unit-chart.js";
 import { parseCsv, toSnapshot } from "../realcount/js/upload.js";
 import { scoreRows, summarize } from "../realcount/js/audit.js";
+import { followingBuckets, followingCandidateCount } from "../realcount/js/following.js";
 
 const text = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const snapshot = JSON.parse(text("../realcount/data/snapshot.json"));
 const run = JSON.parse(text("../realcount/data/run.json"));
 const rules = JSON.parse(text("../realcount/data/rules.json"));
+const followingSnapshot = JSON.parse(text("../realcount/data/following-snapshot.json"));
+const followingRun = JSON.parse(text("../realcount/data/following-run.json"));
 
 test("classes sum to the total and match the published counts", () => {
   const c = classes(snapshot);
@@ -42,7 +45,7 @@ test("maskHandle keeps only the first and last character", () => {
 });
 
 test("no unmasked handle other than the owner in the page or the data", () => {
-  for (const file of ["../realcount/index.html", "../realcount/data/snapshot.json", "../realcount/data/run.json"]) {
+  for (const file of ["../realcount/index.html", "../realcount/data/snapshot.json", "../realcount/data/run.json", "../realcount/data/following-snapshot.json", "../realcount/data/following-run.json"]) {
     assert.deepEqual(unmaskedHandles(text(file), "gabe_onchain"), [], file);
   }
 });
@@ -104,4 +107,89 @@ test("demo Tech Stack names every README Tech Stack item", () => {
     assert.ok(section.includes(n), "README: " + n);
     assert.ok(stack.includes(n), "demo: " + n);
   }
+});
+
+test("following >30d snapshot buckets sum to total and guardrail toggles match", () => {
+  const buckets = followingBuckets(followingSnapshot);
+  const sum = buckets.reduce((acc, b) => acc + b.value, 0);
+  assert.equal(sum, followingSnapshot.total_following);
+  assert.equal(followingSnapshot.active + followingSnapshot.confirmed_inactive + followingSnapshot.unresolved_post, followingSnapshot.total_following);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: true, protectVerified: false, protectProtected: false }), 142);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: false, protectVerified: false, protectProtected: false }), 406);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: true, protectVerified: true, protectProtected: false }), 72);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: true, protectVerified: true, protectProtected: true }), 70);
+});
+
+// Minimal DOM stand-in so views.js:barList() can render under node --test.
+function fakeDocument() {
+  const make = (tag) => {
+    const node = {
+      tag, className: "", textContent: "", style: {}, children: [],
+      set innerHTML(html) {
+        node.children = [...html.matchAll(/<(\w+)(?: class="([^"]*)")?>/g)].map(([, t, cls]) => {
+          const child = make(t);
+          child.className = cls || "";
+          return child;
+        });
+      },
+      querySelector(sel) {
+        const all = [];
+        const walk = (n) => n.children.forEach((c) => { all.push(c); walk(c); });
+        walk(node);
+        if (sel === "i") return all.find((c) => c.tag === "i");
+        return all.find((c) => c.className.split(" ").includes(sel.slice(1)));
+      },
+      replaceChildren(...nodes) { node.children = nodes; },
+    };
+    return node;
+  };
+  return { createElement: make };
+}
+
+test("B4: Following bars render through barList with real values, widths and tones", async () => {
+  const { barList } = await import("../realcount/js/views.js");
+  const hadDocument = "document" in globalThis;
+  globalThis.document = fakeDocument();
+  try {
+    const el = document.createElement("div");
+    const rows = followingBuckets(followingSnapshot);
+    barList(el, rows);
+    assert.equal(el.children.length, rows.length);
+    const widths = el.children.map((bar) => bar.querySelector("i").style.width);
+    assert.ok(widths.every((w) => /^\d+\.\d{2}%$/.test(w)), widths.join(","));
+    assert.equal(widths[0], "100.00%"); // lt30 = 1,966 is the largest bucket
+    const tones = el.children.map((bar) => bar.querySelector("i").className);
+    assert.ok(tones.every((t) => ["tone-real", "tone-inactive", "tone-bot"].includes(t)), tones.join(","));
+    const values = el.children.map((bar) => bar.querySelector(".bar-value").textContent);
+    assert.deepEqual(values, ["1,966", "127", "72", "78", "128", "1", "7"]);
+  } finally {
+    if (!hadDocument) delete globalThis.document;
+  }
+});
+
+test("S4: every one of the 8 guardrail toggle combinations shows its own exported count", () => {
+  const expected = {
+    "000": 406, "001": 398, "010": 280, "011": 274, "100": 142, "101": 138, "110": 72, "111": 70,
+  };
+  for (const [bits, n] of Object.entries(expected)) {
+    const guards = { protectMutuals: bits[0] === "1", protectVerified: bits[1] === "1", protectProtected: bits[2] === "1" };
+    assert.equal(followingCandidateCount(followingSnapshot, guards), n, bits);
+  }
+  // Round 1 snapshots that only carry the legacy aliases still resolve the four original states.
+  const legacy = { confirmed_inactive: 406, guardrail_scenarios: {
+    protect_mutuals: 142, unfollow_all: 406, protect_mutuals_and_verified: 72, protect_mutuals_verified_and_protected: 70 } };
+  assert.equal(followingCandidateCount(legacy, { protectMutuals: true, protectVerified: false, protectProtected: false }), 142);
+  assert.equal(followingCandidateCount(legacy, { protectMutuals: false, protectVerified: false, protectProtected: false }), 406);
+});
+
+test("S5: the Followers demo does not depend on the Following JSON files loading", () => {
+  const src = text("../realcount/js/main.js");
+  const mainLoad = src.match(/const \[snapshot, run, rules[^\]]*\] = await Promise\.all\(\[[^\]]*\]\)/)[0];
+  assert.ok(!mainLoad.includes("following-"), mainLoad);
+  assert.match(src, /Promise\.all\(\[load\("following-snapshot\.json"\), load\("following-run\.json"\)\]\)\.catch\(/);
+});
+
+test("following sample run is synthetic and masked", () => {
+  assert.equal(followingRun.recent.length <= 12, true);
+  assert.ok(followingRun.recent.every((s) => /^@.\u2022{5}.$/.test(s.handle_masked)));
 });

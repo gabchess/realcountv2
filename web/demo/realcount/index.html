@@ -93,6 +93,32 @@
   </div>
 </section>
 
+<section class="panel" id="following" aria-labelledby="h-following">
+  <h2 id="h-following">Following (&gt;30d inactive) cleanup <small>separate unfollow lane</small></h2>
+  <p class="lede">Verify accounts you follow and unfollow those inactive for more than 30 days. Dry-run is default; live runs use <code>DELETE /2/users/:id/following/:target</code> (50/15min per user, separate from blocking).</p>
+  <dl class="ledger">
+    <div><dt>Following audited</dt><dd class="num" data-bind="followingTotal">2,379</dd></div>
+    <div><dt>Active (&le; 30 days)</dt><dd class="num" data-bind="followingActive">1,966</dd></div>
+    <div><dt>Confirmed inactive (&gt; 30 days)</dt><dd class="num" data-bind="followingInactive">406</dd></div>
+    <div><dt>Unresolved latest post</dt><dd class="num" data-bind="followingUnresolved">7</dd></div>
+  </dl>
+  <div class="toggles" aria-label="Following unfollow guardrails">
+    <button class="toggle" type="button" data-fguard="protectMutuals" aria-pressed="true">Protect mutuals (<span class="num" data-bind="followingMutuals">264</span>)</button>
+    <button class="toggle" type="button" data-fguard="protectVerified" aria-pressed="false">Protect verified (<span class="num" data-bind="followingVerified">126</span>)</button>
+    <button class="toggle" type="button" data-fguard="protectProtected" aria-pressed="false">Protect protected (<span class="num" data-bind="followingProtected">8</span>)</button>
+  </div>
+  <p class="flagged-line"><b class="num" id="following-candidates-live">142</b> unfollow candidates under active guardrails</p>
+  <div class="bars" id="following-buckets"></div>
+  <h3 class="subhead">Sample unfollow run <small>synthetic accounts, masked</small></h3>
+  <p class="run-line"><b data-bind="followingRunState">In progress</b> &middot; <span class="num" data-bind="followingDone">5</span> of <span class="num" data-bind="followingListSize">142</span> &middot; <span data-bind="followingPace">up to 50 unfollows / 15 min</span></p>
+  <div class="table-wrap" tabindex="0">
+    <table class="log">
+      <thead><tr><th scope="col">#</th><th scope="col">Account</th><th scope="col" class="hide-sm">Done</th><th scope="col">Result</th></tr></thead>
+      <tbody id="following-run-log"></tbody>
+    </table>
+  </div>
+</section>
+
 <section class="panel" aria-labelledby="h-try">
   <h2 id="h-try">Score your own file</h2>
   <p>CSV or JSON with any of: username, bio, created_at, followers, following, posts, default_avatar, last_post_at, mutual, verified, protected. Times need a timezone. The file stays in this browser.</p>

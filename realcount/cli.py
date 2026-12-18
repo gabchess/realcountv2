@@ -9,7 +9,7 @@ import typer
 
 from . import graph
 from .live_cli import app as live_app
-from .pipeline_cli import audit_app, export_app, run_app
+from .pipeline_cli import audit_app, export_app, following_app, run_app
 from .demo_data import DEFAULT_SEED
 from .graph import (DEFAULT_DATABASE, DemoStoreError, bios_store, build_demo, cluster_store, inspect_store,
                     protect_store, explain_account, read_report_inputs, score_store, search_bios, SEARCH_LIMIT)
@@ -24,6 +24,7 @@ pipeline_app = typer.Typer(no_args_is_help=True,
 pipeline_app.add_typer(audit_app, name="audit")
 pipeline_app.add_typer(run_app, name="run")
 pipeline_app.add_typer(export_app, name="export")
+pipeline_app.add_typer(following_app, name="following")
 app.add_typer(pipeline_app, name="pipeline")
 
 

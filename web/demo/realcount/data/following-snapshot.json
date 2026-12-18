@@ -1,0 +1,40 @@
+{
+  "owner_handle": "gabe_onchain",
+  "snapshot_utc": "2026-12-18T13:08:11.043Z",
+  "inactive_days": 30,
+  "total_following": 2379,
+  "active": 1966,
+  "confirmed_inactive": 406,
+  "unresolved_post": 7,
+  "buckets": {
+    "lt30": 1966,
+    "31_90": 127,
+    "91_180": 72,
+    "181_365": 78,
+    "365plus": 128,
+    "zero_tweet": 1,
+    "unresolved_post": 7
+  },
+  "within_inactive": {
+    "mutuals": 264,
+    "non_mutuals": 142,
+    "verified": 126,
+    "protected": 8,
+    "zero_tweet": 1
+  },
+  "guardrail_scenarios": {
+    "none": 406,
+    "protected": 398,
+    "verified": 280,
+    "verified_protected": 274,
+    "mutuals": 142,
+    "mutuals_protected": 138,
+    "mutuals_verified": 72,
+    "mutuals_verified_protected": 70,
+    "protect_mutuals": 142,
+    "unfollow_all": 406,
+    "protect_mutuals_and_verified": 72,
+    "protect_mutuals_verified_and_protected": 70
+  },
+  "approved_for_unfollow": null
+}
