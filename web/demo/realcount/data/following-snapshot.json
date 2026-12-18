@@ -23,6 +23,14 @@
     "zero_tweet": 1
   },
   "guardrail_scenarios": {
+    "none": 406,
+    "protected": 398,
+    "verified": 280,
+    "verified_protected": 274,
+    "mutuals": 142,
+    "mutuals_protected": 138,
+    "mutuals_verified": 72,
+    "mutuals_verified_protected": 70,
     "protect_mutuals": 142,
     "unfollow_all": 406,
     "protect_mutuals_and_verified": 72,

@@ -1,28 +1,48 @@
 // Pure selectors and view helpers for the Following (>30d inactive) cleanup section.
 
+// [key, label, tone]; tone is one of the CSS tones views.js:barList() knows (real, inactive, bot).
 export const FOLLOWING_BUCKETS = [
-  ["lt30", "Active (<= 30 days)"],
-  ["31_90", "31 to 90 days"],
-  ["91_180", "91 to 180 days"],
-  ["181_365", "181 to 365 days"],
-  ["365plus", "Over 365 days"],
-  ["zero_tweet", "Zero posts"],
-  ["unresolved_post", "Unresolved post"],
+  ["lt30", "Active (<= 30 days)", "real"],
+  ["active", "Active (within threshold)", "real"],
+  ["inactive_le30", "Inactive, up to 30 days", "inactive"],
+  ["31_90", "31 to 90 days", "inactive"],
+  ["91_180", "91 to 180 days", "inactive"],
+  ["181_365", "181 to 365 days", "inactive"],
+  ["365plus", "Over 365 days", "inactive"],
+  ["zero_tweet", "Zero posts", "bot"],
+  ["unresolved_post", "Unresolved post", "bot"],
 ];
 
+/** Bar rows in the shape views.js:barList() reads: { label, value, tone }. */
 export function followingBuckets(snap) {
   const b = snap.buckets || {};
-  return FOLLOWING_BUCKETS.map(([key, label]) => ({ key, label, n: b[key] || 0 }));
+  return FOLLOWING_BUCKETS
+    .filter(([key]) => key in b)
+    .map(([key, label, tone]) => ({ key, label, value: b[key] || 0, tone }));
 }
 
+const LEGACY_KEYS = {
+  none: "unfollow_all",
+  mutuals: "protect_mutuals",
+  mutuals_verified: "protect_mutuals_and_verified",
+  mutuals_verified_protected: "protect_mutuals_verified_and_protected",
+};
+
+/** Scenario key for the toggle state, matching realcount.following.guardrail_key(). */
+export function guardrailKey(guards) {
+  const parts = [["mutuals", guards.protectMutuals], ["verified", guards.protectVerified],
+    ["protected", guards.protectProtected]].filter(([, on]) => on).map(([name]) => name);
+  return parts.length ? parts.join("_") : "none";
+}
+
+/** Candidate count for any of the 8 toggle combinations. */
 export function followingCandidateCount(snap, guards) {
   const g = snap.guardrail_scenarios || {};
-  if (!guards.protectMutuals) return g.unfollow_all ?? snap.confirmed_inactive ?? 0;
-  if (guards.protectVerified && guards.protectProtected) {
-    return g.protect_mutuals_verified_and_protected ?? 0;
-  }
-  if (guards.protectVerified) return g.protect_mutuals_and_verified ?? 0;
-  return g.protect_mutuals ?? 0;
+  const key = guardrailKey(guards);
+  if (key in g) return g[key];
+  const legacy = LEGACY_KEYS[key];
+  if (legacy && legacy in g) return g[legacy];
+  return key === "none" ? snap.confirmed_inactive ?? 0 : 0;
 }
 
 export function unfollowLog(el, run) {

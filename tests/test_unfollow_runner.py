@@ -48,7 +48,8 @@ def test_execute_unfollows_dry_run_default_makes_no_calls(tmp_path):
 
 
 def test_execute_unfollows_daily_cap_clean_exit_and_resume(tmp_path):
-    runner = UnfollowRunner(tmp_path / "run", pace_s=0.0)
+    day = {"now": "2026-12-18T10:00:00+00:00"}
+    runner = UnfollowRunner(tmp_path / "run", pace_s=0.0, clock=lambda: day["now"])
     runner.freeze(_rows(3), 3)
     called = []
 
@@ -62,7 +63,12 @@ def test_execute_unfollows_daily_cap_clean_exit_and_resume(tmp_path):
     assert res1["remaining"] == 1
     assert res1["stopped"] is False  # clean cap exit does NOT write STOP
 
-    # Next day resumes and finishes cleanly
+    # Same UTC day: the cap is not reset by a new invocation (B3).
+    again = execute_unfollows(runner, FakeClient(), "999", live=True, daily_cap=2, sleep_fn=lambda _: None)
+    assert again["state"] == "cap_reached" and again["succeeded_this_run"] == 0 and len(called) == 2
+
+    # Next UTC day resumes and finishes cleanly
+    day["now"] = "2026-12-19T10:00:00+00:00"
     res2 = execute_unfollows(runner, FakeClient(), "999", live=True, daily_cap=2, sleep_fn=lambda _: None)
     assert res2["state"] == "done"
     assert res2["succeeded_this_run"] == 1
@@ -170,3 +176,147 @@ def test_cli_pipeline_following_end_to_end(tmp_path):
     assert r4.exit_code == 0, r4.output
     assert (web_dir / "following-snapshot.json").exists()
     assert (web_dir / "following-run.json").exists()
+
+
+# --- Round 2 review fixes -------------------------------------------------
+
+
+def _frozen(tmp_path, n=3, **kw):
+    runner = UnfollowRunner(tmp_path / "run", pace_s=0.0, **kw)
+    runner.freeze(_rows(n), n)
+    return runner
+
+
+class Counting:
+    def __init__(self, fail=None):
+        self.calls = []
+        self.fail = fail
+
+    def unfollow(self, owner, target):
+        self.calls.append(target)
+        if self.fail:
+            exc = self.fail(len(self.calls))
+            if exc:
+                raise exc
+
+
+def test_b1_targets_require_exactly_one_matching_freeze_record(tmp_path):
+    runner = _frozen(tmp_path, 2)
+    journal = tmp_path / "run" / "journal.jsonl"
+    saved = journal.read_text()
+    journal.unlink()
+    with pytest.raises(RunError, match="freeze record"):
+        runner.targets()
+    journal.write_text("")
+    with pytest.raises(RunError, match="freeze record"):
+        runner.next()
+    journal.write_text(saved + saved)
+    with pytest.raises(RunError, match="freeze record"):
+        runner.targets()
+    journal.write_text(saved)
+    assert len(runner.targets()) == 2
+
+
+def test_b1_live_run_refuses_list_without_freeze_record(tmp_path):
+    runner = _frozen(tmp_path, 2)
+    (tmp_path / "run" / "journal.jsonl").unlink()
+    client = Counting()
+    with pytest.raises(RunError, match="freeze record"):
+        execute_unfollows(runner, client, "999", live=True, sleep_fn=lambda _: None)
+    assert client.calls == []
+
+
+def test_b2_stop_during_429_backoff_prevents_retry(tmp_path):
+    runner = _frozen(tmp_path, 2)
+    client = Counting(fail=lambda n: XError("X returned HTTP 429.", status=429, retry_after=5) if n == 1 else None)
+
+    def stop_during_sleep(_):
+        runner.stop("operator")
+
+    res = execute_unfollows(runner, client, "999", live=True, sleep_fn=stop_during_sleep)
+    assert res["state"] == "stopped"
+    assert len(client.calls) == 1
+
+
+def test_b3_failed_attempts_count_against_daily_cap_in_live_and_dry_run(tmp_path):
+    day = {"now": "2026-12-18T10:00:00+00:00"}
+    runner = _frozen(tmp_path, 4, clock=lambda: day["now"])
+    client = Counting(fail=lambda n: XError("X returned HTTP 404.", status=404) if n == 1 else None)
+    res = execute_unfollows(runner, client, "999", live=True, daily_cap=2, sleep_fn=lambda _: None)
+    assert res["state"] == "cap_reached"
+    assert len(client.calls) == 2  # one failed 404 + one OK
+    dry = execute_unfollows(runner, None, "999", daily_cap=2)
+    assert dry["state"] == "cap_reached" and dry["would_unfollow"] == 0 and dry["remaining_today"] == 0
+    day["now"] = "2026-12-19T00:00:01+00:00"
+    dry2 = execute_unfollows(runner, None, "999", daily_cap=2)
+    assert dry2["state"] == "ready" and dry2["would_unfollow"] == 2
+
+
+def test_s1_transient_errors_retry_with_pacing_then_succeed(tmp_path):
+    runner = UnfollowRunner(tmp_path / "run", pace_s=18.0)
+    runner.freeze(_rows(1), 1)
+    sleeps = []
+    client = Counting(fail=lambda n: XError("X request outcome is unknown (transport failure).") if n == 1
+                      else XError("X returned HTTP 503.", status=503) if n == 2 else None)
+    res = execute_unfollows(runner, client, "999", live=True, sleep_fn=sleeps.append)
+    assert res["state"] == "done" and res["done"] == 1
+    assert len(client.calls) == 3
+    assert sleeps[:2] == [60.0, 60.0]
+
+
+def test_s1_persistent_transient_error_stops_without_marking_failed(tmp_path):
+    runner = _frozen(tmp_path, 3)
+    client = Counting(fail=lambda n: XError("X returned HTTP 502.", status=502))
+    res = execute_unfollows(runner, client, "999", live=True, sleep_fn=lambda _: None)
+    assert res["state"] == "stopped" and res["stopped"] is True
+    assert res["failed"] == 0 and res["remaining"] == 3
+    assert len(client.calls) == 4  # first try + 3 retries
+
+
+def test_s1_definite_failure_is_paced_before_next_account(tmp_path):
+    runner = UnfollowRunner(tmp_path / "run", pace_s=18.0)
+    runner.freeze(_rows(2), 2)
+    sleeps = []
+    client = Counting(fail=lambda n: XError("X returned HTTP 404.", status=404) if n == 1 else None)
+    res = execute_unfollows(runner, client, "999", live=True, sleep_fn=sleeps.append)
+    assert res["state"] == "done" and res["failed"] == 1 and res["done"] == 1
+    assert sleeps[0] == 18.0
+
+
+@pytest.mark.parametrize("bad", ["0123", "12a", "", "\u0661\u0662", "1" * 20])
+def test_s2_freeze_rejects_invalid_x_ids(tmp_path, bad):
+    with pytest.raises(RunError, match="valid numeric X user id"):
+        UnfollowRunner(tmp_path / "run").freeze([{"id": bad, "username": "a"}], 1)
+
+
+@pytest.mark.parametrize("bad_owner", ["abc", "0999", ""])
+def test_s2_invalid_owner_id_is_a_clean_run_error(tmp_path, bad_owner):
+    runner = _frozen(tmp_path, 1)
+    with pytest.raises(RunError, match="Owner id"):
+        execute_unfollows(runner, Counting(), bad_owner, live=True)
+
+
+def test_s2_cli_reports_invalid_owner_id_without_traceback(tmp_path):
+    _frozen(tmp_path, 1)
+    r = CliRunner().invoke(app, ["pipeline", "following", "run", str(tmp_path / "run"), "--owner-id", "abc"])
+    assert r.exit_code == 1
+    assert "Owner id" in r.output and "Traceback" not in r.output
+
+
+def test_s3_record_enforces_order_and_refuses_after_stop(tmp_path):
+    runner = _frozen(tmp_path, 3)
+    with pytest.raises(RunError, match="Out of order"):
+        runner.record("2", True, "unfollowed")
+    runner.record("1", True, "unfollowed")
+    with pytest.raises(RunError, match="already recorded"):
+        runner.record("1", True, "unfollowed")
+    runner.stop("operator")
+    with pytest.raises(RunError, match="STOP"):
+        runner.record("2", True, "unfollowed")
+    assert runner.stats()["done"] == 1
+
+
+def test_o2_freeze_documents_guardrails_are_applied_at_audit(tmp_path):
+    assert "audit" in UnfollowRunner.freeze.__doc__ and "guardrails" in UnfollowRunner.freeze.__doc__
+    r = CliRunner().invoke(app, ["pipeline", "following", "freeze", "--help"])
+    assert r.exit_code == 0 and "audit" in r.output

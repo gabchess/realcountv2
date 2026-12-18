@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
@@ -117,12 +118,17 @@ def test_summarize_and_public_export_have_no_leaks():
     assert summary["active"] == 1
     assert summary["confirmed_inactive"] == 5
     assert summary["unresolved_post"] == 1
-    assert summary["guardrail_scenarios"] == {
-        "protect_mutuals": 4,
-        "unfollow_all": 5,
-        "protect_mutuals_and_verified": 3,
-        "protect_mutuals_verified_and_protected": 2,
-    }
+    scenarios = summary["guardrail_scenarios"]
+    for key, value in {"protect_mutuals": 4, "unfollow_all": 5, "protect_mutuals_and_verified": 3,
+                       "protect_mutuals_verified_and_protected": 2}.items():
+        assert scenarios[key] == value
+    # S4: all 8 guardrail combinations are exported and agree with Guardrails.
+    import itertools
+    for m, v, p in itertools.product((False, True), repeat=3):
+        expected = len(following.unfollow_candidates(
+            rows, following.Guardrails(protect_mutuals=m, protect_verified=v, protect_protected=p)))
+        assert scenarios[following.guardrail_key(m, v, p)] == expected
+    assert scenarios["verified"] == 4 and scenarios["protected"] == 4
     snap = export.following_snapshot(summary, "@owner", approved=4)
     assert snap["owner_handle"] == "owner"
     assert snap["approved_for_unfollow"] == 4
@@ -165,3 +171,33 @@ def test_xclient_following_page_and_unfollow():
     bad_client = XClient("fixture", lambda *a: Response(200, {}, b'{"data":{"following":true}}'))
     with pytest.raises(XError, match="ambiguous"):
         bad_client.unfollow("101", "555")
+
+def _dated_snapshot(days_by_id):
+    users, posts = [], []
+    for i, days in days_by_id.items():
+        pid = str(9000 + i)
+        users.append(_user(str(3000 + i), f"u{i}", post_id=pid))
+        stamp = datetime(2026, 12, 18, 12, tzinfo=timezone.utc) - timedelta(days=days)
+        posts.append({"id": pid, "created_at": stamp.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    return {"fetched_at": "2026-12-18T12:00:00Z", "users": users, "posts": posts}
+
+
+def test_o1_default_threshold_keeps_lt30_bucket():
+    rows = following.classify_following(_dated_snapshot({1: 5, 2: 45}))
+    assert [r["bucket"] for r in rows] == ["lt30", "31_90"]
+    assert "active" not in following.summarize_following(rows, "2026-12-18T12:00:00Z")["buckets"]
+
+
+def test_o1_custom_threshold_labels_buckets_correctly():
+    snap = _dated_snapshot({1: 45, 2: 25, 3: 10})
+    rows = following.classify_following(snap, inactive_days=60)
+    assert [(r["status"], r["bucket"]) for r in rows] == [
+        ("active", "active"), ("active", "active"), ("active", "active")]
+    summary = following.summarize_following(rows, snap["fetched_at"], inactive_days=60)
+    assert summary["buckets"]["active"] == 3 and "lt30" not in summary["buckets"]
+
+    rows = following.classify_following(snap, inactive_days=20)
+    assert [(r["status"], r["bucket"]) for r in rows] == [
+        ("inactive_post", "31_90"), ("inactive_post", "inactive_le30"), ("active", "active")]
+    summary = following.summarize_following(rows, snap["fetched_at"], inactive_days=20)
+    assert summary["buckets"]["inactive_le30"] == 1 and summary["active"] == 1

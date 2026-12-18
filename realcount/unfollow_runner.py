@@ -23,12 +23,14 @@ import time
 from typing import Callable, Iterable, Mapping
 
 from .runner import PURGE_DAYS, RESPONSE_LIMIT, RunError, STOP, TARGETS, JOURNAL
-from .x_api import XError
+from .x_api import LiveError, XError, user_id
 
 FIELDS = ("seq", "id", "username")
 DEFAULT_DAILY_CAP = 500
 DEFAULT_PACE_S = 18.0  # 50 unfollows / 15 min = 18 s per request
 DEFAULT_MAX_429_RETRIES = 3
+DEFAULT_MAX_TRANSIENT_RETRIES = 3
+TRANSIENT_RETRY_S = 60.0
 MAX_BACKOFF_S = 900.0
 HARD_STOP_STATUSES = frozenset({401, 403})
 HARD_STOP_MARKERS = (
@@ -55,6 +57,23 @@ def _append_private(path: Path, line: str) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.chmod(path, 0o600)
+
+
+def x_user_id(value: object, label: str) -> str:
+    """Validate an X user id with the shared X API rule (1-19 digits, no leading zero)."""
+    try:
+        return user_id(str(value).strip() if value is not None else value)
+    except LiveError:
+        raise RunError(f"{label} is not a valid numeric X user id.") from None
+
+
+def _utc_day(at: str) -> str:
+    return datetime.fromisoformat(at).astimezone(timezone.utc).date().isoformat()
+
+
+def is_transient(exc: XError) -> bool:
+    """Transport failures (no status) and 5xx responses: the write outcome is unknown or temporary."""
+    return exc.status is None or exc.status >= 500
 
 
 def _is_hard_stop_text(text: str) -> bool:
@@ -90,8 +109,16 @@ class UnfollowRunner:
     def _append(self, entry: dict) -> None:
         _append_private(self._path(JOURNAL), json.dumps(entry, ensure_ascii=True))
 
+    def stopped(self) -> bool:
+        return self._path(STOP).exists()
+
     def freeze(self, rows: Iterable[Mapping], expected_count: int) -> str:
-        """Freeze owner-approved unfollow targets into targets.csv (0600) and return sha256."""
+        """Freeze owner-approved unfollow targets into targets.csv (0600) and return sha256.
+
+        Guardrails (mutual, verified, protected) are applied earlier, when
+        `pipeline following audit` writes candidates.csv. freeze() checks ids, duplicates and the
+        typed approval count, not guardrails, so review the approved list before freezing it.
+        """
         if self._path(TARGETS).exists():
             raise RunError("targets.csv already exists. Start a new run folder for a new list.")
         items = list(rows)
@@ -104,10 +131,8 @@ class UnfollowRunner:
         writer = csv.DictWriter(buf, fieldnames=FIELDS, lineterminator="\n")
         writer.writeheader()
         for idx, row in enumerate(items, 1):
-            uid = str(row.get("id", "")).strip()
+            uid = x_user_id(row.get("id"), f"Row {idx} id")
             username = str(row.get("username", "")).strip()
-            if not uid or not uid.isdigit():
-                raise RunError(f"Row {idx} has an invalid numeric id.")
             if uid in seen:
                 raise RunError(f"Duplicate target id {uid} in approved list.")
             seen.add(uid)
@@ -121,13 +146,16 @@ class UnfollowRunner:
         return digest
 
     def targets(self) -> list[dict]:
+        """The frozen list. Requires exactly one freeze record whose sha256 matches targets.csv."""
         path = self._path(TARGETS)
         if not path.exists():
             raise RunError("No frozen targets.csv in run folder.")
         text = path.read_text(encoding="utf-8")
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         frozen = [e for e in self.journal() if e.get("action") == "freeze"]
-        if frozen and frozen[0].get("sha256") != digest:
+        if len(frozen) != 1:
+            raise RunError("Expected exactly one freeze record in journal.jsonl; the list is not approved.")
+        if frozen[0].get("sha256") != digest:
             raise RunError("targets.csv digest does not match the frozen journal entry.")
         return list(csv.DictReader(io.StringIO(text)))
 
@@ -145,6 +173,14 @@ class UnfollowRunner:
                 state[str(e["seq"])] = str(e["status"])
         return state
 
+    def attempts_today(self) -> int:
+        """DELETE attempts journaled on the current UTC day: recorded unfollows (OK or FAIL) plus
+        429 and transient retries, which also reach X."""
+        today = _utc_day(self.clock())
+        return sum(1 for e in self.journal()
+                   if e.get("action") in ("unfollow", "rate_limit", "transient_error")
+                   and _utc_day(str(e["at"])) == today)
+
     def stop(self, reason: str) -> UnfollowStep:
         self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         _write_private(self._path(STOP), reason.strip() + "\n")
@@ -152,9 +188,9 @@ class UnfollowRunner:
         return UnfollowStep("STOP", reason=reason)
 
     def next(self) -> UnfollowStep:
-        stop_file = self._path(STOP)
-        if stop_file.exists():
-            return UnfollowStep("STOP", reason=stop_file.read_text(encoding="utf-8").strip() or "STOP file present")
+        if self.stopped():
+            reason = self._path(STOP).read_text(encoding="utf-8").strip() or "STOP file present"
+            return UnfollowStep("STOP", reason=reason)
         completed = self._completed()
         for target in self.targets():
             if target["seq"] not in completed:
@@ -162,14 +198,23 @@ class UnfollowRunner:
         return UnfollowStep("DONE")
 
     def record(self, seq: str, ok: bool, response: str, *, status_code: int | None = None) -> UnfollowStep:
-        """Journal one unfollow result and return the next step (auto-stops on 401/403/lock/challenge)."""
-        targets = {t["seq"]: t for t in self.targets()}
+        """Journal one unfollow result and return the next step (auto-stops on 401/403/lock/challenge).
+
+        Only the next pending sequence is accepted, and nothing is recorded once STOP exists."""
+        if self.stopped():
+            raise RunError("STOP is present; no further unfollow results are recorded.")
+        targets = self.targets()
         seq = str(seq)
-        if seq not in targets:
+        by_seq = {t["seq"]: t for t in targets}
+        if seq not in by_seq:
             raise RunError(f"Unknown sequence {seq}.")
-        if seq in self._completed():
+        completed = self._completed()
+        if seq in completed:
             raise RunError(f"Sequence {seq} is already recorded.")
-        target = targets[seq]
+        expected = next(t["seq"] for t in targets if t["seq"] not in completed)
+        if seq != expected:
+            raise RunError(f"Out of order: expected sequence {expected}, got {seq}.")
+        target = by_seq[seq]
         entry = {
             "at": self.clock(),
             "action": "unfollow",
@@ -186,11 +231,8 @@ class UnfollowRunner:
         hard_stop = (not ok) and (
             status_code in HARD_STOP_STATUSES or _is_hard_stop_text(str(response))
         )
-        if hard_stop and not self._path(STOP).exists():
+        if hard_stop and not self.stopped():
             self.stop(f"unfollow refused on seq {seq}: {str(response)[:200]}")
-            return self.next()
-        if self._path(STOP).exists():
-            return self.next()
         nxt = self.next()
         if nxt.action == "unfollow":
             return UnfollowStep(nxt.action, nxt.seq, nxt.id, nxt.username, nxt.reason, round(self.pace_s, 1))
@@ -242,120 +284,134 @@ def execute_unfollows(
     live: bool = False,
     daily_cap: int = DEFAULT_DAILY_CAP,
     max_rate_limit_retries: int = DEFAULT_MAX_429_RETRIES,
+    max_transient_retries: int = DEFAULT_MAX_TRANSIENT_RETRIES,
     sleep_fn: Callable[[float], None] = time.sleep,
     time_fn: Callable[[], float] = time.time,
 ) -> dict:
-    """Execute frozen unfollows with dry-run default, 429 backoff, daily cap, and 401/403 hard-stop.
+    """Execute frozen unfollows with dry-run default, 429 backoff, a per-UTC-day cap, and hard stops.
 
-    When live=False (default), plans and counts up to daily_cap targets without calling X or writing
-    to the journal.
+    The daily cap counts every DELETE attempt journaled today (UTC), across invocations.
+    The STOP kill switch is checked before every write, including after each backoff sleep.
+    Transient failures (transport, 5xx) are retried with pacing; if they persist the run stops
+    without marking the target failed, so a later run retries it.
+    When live=False (default), plans up to the remaining daily allowance without calling X.
     """
     if daily_cap < 1:
         raise RunError("daily_cap must be at least 1.")
+    owner_id = x_user_id(owner_id, "Owner id")
+    runner.targets()  # refuse an unfrozen or tampered list before any planning or write
+    remaining_today = max(0, daily_cap - runner.attempts_today())
 
     if not live:
-        stop_file = runner._path(STOP)
-        if stop_file.exists():
+        if runner.stopped():
             return {
                 "mode": "dry_run",
                 "state": "stopped",
-                "reason": stop_file.read_text(encoding="utf-8").strip(),
+                "reason": runner._path(STOP).read_text(encoding="utf-8").strip(),
                 "would_unfollow": 0,
                 **runner.stats(),
             }
         completed = runner._completed()
         pending = [t for t in runner.targets() if t["seq"] not in completed]
-        planned = pending[:daily_cap]
+        planned = pending[:remaining_today]
         return {
             "mode": "dry_run",
-            "state": "done" if not pending else "ready",
+            "state": "done" if not pending else "cap_reached" if not planned else "ready",
             "would_unfollow": len(planned),
             "daily_cap": daily_cap,
+            "attempts_today": runner.attempts_today(),
+            "remaining_today": remaining_today,
             **runner.stats(),
         }
 
     succeeded_this_run = 0
     rate_limit_waits = 0
 
+    def result(state: str, **extra) -> dict:
+        return {
+            "mode": "live",
+            "state": state,
+            "succeeded_this_run": succeeded_this_run,
+            "rate_limit_waits": rate_limit_waits,
+            "daily_cap": daily_cap,
+            "attempts_today": runner.attempts_today(),
+            **extra,
+            **runner.stats(),
+        }
+
+    def stopped_result() -> dict:
+        return result("stopped", reason=runner._path(STOP).read_text(encoding="utf-8").strip() or "STOP file present")
+
     while True:
         step = runner.next()
         if step.action == "STOP":
-            return {
-                "mode": "live",
-                "state": "stopped",
-                "reason": step.reason,
-                "succeeded_this_run": succeeded_this_run,
-                "rate_limit_waits": rate_limit_waits,
-                **runner.stats(),
-            }
+            return result("stopped", reason=step.reason)
         if step.action == "DONE":
-            return {
-                "mode": "live",
-                "state": "done",
-                "succeeded_this_run": succeeded_this_run,
-                "rate_limit_waits": rate_limit_waits,
-                **runner.stats(),
-            }
-        if succeeded_this_run >= daily_cap:
+            return result("done")
+        if runner.attempts_today() >= daily_cap:
             runner._append({
                 "at": runner.clock(),
                 "action": "cap_reached",
                 "daily_cap": daily_cap,
-                "succeeded_this_run": succeeded_this_run,
+                "attempts_today": runner.attempts_today(),
             })
-            return {
-                "mode": "live",
-                "state": "cap_reached",
-                "daily_cap": daily_cap,
-                "succeeded_this_run": succeeded_this_run,
-                "rate_limit_waits": rate_limit_waits,
-                **runner.stats(),
-            }
+            return result("cap_reached")
 
-        retries = 0
+        rate_retries = 0
+        transient_retries = 0
         while True:
+            if runner.stopped():
+                return stopped_result()
             try:
                 client.unfollow(owner_id, step.id)
-                nxt = runner.record(step.seq, True, "unfollowed", status_code=200)
-                succeeded_this_run += 1
-                if nxt.action == "unfollow" and nxt.wait_s > 0 and succeeded_this_run < daily_cap:
-                    sleep_fn(nxt.wait_s)
-                break
             except XError as exc:
-                if exc.status in HARD_STOP_STATUSES or _is_hard_stop_text(str(exc)):
-                    runner.record(step.seq, False, str(exc), status_code=exc.status)
-                    return {
-                        "mode": "live",
-                        "state": "stopped",
-                        "reason": str(exc),
-                        "succeeded_this_run": succeeded_this_run,
-                        "rate_limit_waits": rate_limit_waits,
-                        **runner.stats(),
-                    }
-                if exc.status == 429:
-                    retries += 1
-                    wait_s = _rate_limit_wait(exc, time_fn())
+                hard = exc.status in HARD_STOP_STATUSES or _is_hard_stop_text(str(exc))
+                if hard:
+                    if not runner.stopped():
+                        runner.record(step.seq, False, str(exc), status_code=exc.status)
+                    return result("stopped", reason=str(exc))
+                if exc.status == 429 or is_transient(exc):
+                    limited = exc.status == 429
+                    if limited:
+                        rate_retries += 1
+                        tries, limit = rate_retries, max_rate_limit_retries
+                        wait_s = _rate_limit_wait(exc, time_fn())
+                    else:
+                        transient_retries += 1
+                        tries, limit = transient_retries, max_transient_retries
+                        wait_s = max(runner.pace_s, TRANSIENT_RETRY_S)
                     runner._append({
                         "at": runner.clock(),
-                        "action": "rate_limit",
+                        "action": "rate_limit" if limited else "transient_error",
                         "seq": step.seq,
-                        "attempt": retries,
+                        "attempt": tries,
                         "wait_s": round(wait_s, 1),
                     })
-                    if retries > max_rate_limit_retries:
-                        reason = f"429 persisted after {max_rate_limit_retries} retries on seq {step.seq}"
+                    if tries > limit:
+                        kind = "429" if limited else "transient errors"
+                        reason = f"{kind} persisted after {limit} retries on seq {step.seq}"
                         runner.stop(reason)
-                        return {
-                            "mode": "live",
-                            "state": "stopped",
-                            "reason": reason,
-                            "succeeded_this_run": succeeded_this_run,
-                            "rate_limit_waits": rate_limit_waits,
-                            **runner.stats(),
-                        }
-                    rate_limit_waits += 1
+                        return result("stopped", reason=reason)
+                    if limited:
+                        rate_limit_waits += 1
                     sleep_fn(wait_s)
-                    continue
-                # Non-429, non-hard-stop failure: record FAIL and move on
+                    continue  # the loop top rechecks STOP before retrying
+                # Definite non-retryable failure (for example 404): record FAIL, pace, move on.
+                if runner.stopped():
+                    return stopped_result()
                 runner.record(step.seq, False, str(exc), status_code=exc.status)
+                sleep_fn(runner.pace_s)
                 break
+            if runner.stopped():
+                # STOP arrived while the write was in flight: keep the outcome, make no further write.
+                runner._append({
+                    "at": runner.clock(), "action": "unfollow", "seq": step.seq, "id": step.id,
+                    "username": step.username, "status": "OK", "response": "unfollowed", "http_status": 200,
+                })
+                succeeded_this_run += 1
+                return stopped_result()
+            nxt = runner.record(step.seq, True, "unfollowed", status_code=200)
+            succeeded_this_run += 1
+            if nxt.action == "unfollow" and nxt.wait_s > 0:
+                sleep_fn(nxt.wait_s)
+            break

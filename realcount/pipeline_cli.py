@@ -194,7 +194,10 @@ def following_freeze(
     approved_list: Path,
     approve: Annotated[int, typer.Option("--approve", help="Type the number of accounts you approve.")],
 ) -> None:
-    """Freeze APPROVED_LIST (csv with id, username) as this unfollow run's only targets."""
+    """Freeze APPROVED_LIST (csv with id, username) as this unfollow run's only targets.
+
+    Guardrails are applied at audit time (pipeline following audit writes candidates.csv),
+    not here. Review the approved list before freezing it."""
     from .unfollow_runner import UnfollowRunner
 
     with open(approved_list, newline="", encoding="utf-8") as handle:
@@ -261,7 +264,7 @@ def following_run(
             raise typer.Exit(1) from None
     try:
         result = execute_unfollows(runner, client, owner_id, live=live, daily_cap=daily_cap)
-    except RunError as exc:
+    except (RunError, LiveError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
     _emit(result)

@@ -137,11 +137,16 @@ async function main() {
   document.body.dataset.state = "loading";
   if (state === "loading") return;
   try {
-    const [snapshot, run, rules, fsnap, frun] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json"), load("following-snapshot.json"), load("following-run.json")]);
+    const [snapshot, run, rules] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json")]);
+    // The Following section loads on its own, so a missing Following file never blanks the Followers demo.
+    const following = Promise.all([load("following-snapshot.json"), load("following-run.json")]).catch(() => null);
     if (state === "empty") { document.body.dataset.state = "empty"; return; }
     renderAudit(snapshot, rules, "Sample: my audit, aggregate counts");
     renderRun(run, state);
-    renderFollowing(fsnap, frun);
+    const followingData = await following;
+    const section = $("#following");
+    if (followingData) renderFollowing(...followingData);
+    else if (section) section.hidden = true;
     wireUpload(rules, snapshot);
     document.body.dataset.state = "ready";
   } catch (e) {

@@ -137,9 +137,10 @@ RealCount also includes a dedicated Following audit and unfollow lane for accoun
   - Classifies accounts into `active` (`<=30d`), `inactive_post` (`31_90`, `91_180`, `181_365`, `365plus`), `zero_tweet`, and `unresolved_post`.
   - Configurable guardrails (`--protect-mutuals/--no-protect-mutuals`, `--protect-verified`, `--protect-protected`) fail closed when fields are unobserved.
 - **Freeze & run (dry-run default):**
-  - `realcount pipeline following freeze /tmp/following-run /tmp/following-audit/candidates.csv --approve N`
+  - `realcount pipeline following freeze /tmp/following-run /tmp/following-audit/candidates.csv --approve N` (guardrails are applied at audit time, not at freeze time; review the list first)
   - `realcount pipeline following run /tmp/following-run --owner-id <ID>` (dry-run by default; pass `--live` with an OAuth 2.0 user token having `follows.write` scope to call `DELETE /2/users/:source_user_id/following/:target_user_id`, 50/15min per user, separate rate-limit bucket from `blocking`).
   - Handles HTTP `429` backoff, clean `--daily-cap` exit for multi-day resume, and immediate hard-stop (`STOP` kill switch) on `401`/`403`/lock/challenge.
+  - `--daily-cap` counts every DELETE attempt journaled on the current UTC day, across invocations. `STOP` is rechecked before every write, including after a backoff sleep. Transient failures (transport, `5xx`) are retried with pacing; if they persist the run stops without marking the target failed.
 - **Masked web export:** `realcount pipeline following export web/demo/realcount/data --owner <handle> --summary ... --run-dir ...` (enforces `export.assert_public`).
 
 ## Tech Stack

@@ -18,7 +18,8 @@ from . import audit, signals
 
 DEFAULT_INACTIVE_DAYS = 30
 VERIFIED_ACTIVE_TYPES = frozenset({"blue", "business", "government"})
-INACTIVITY_BUCKETS = ("lt30", "31_90", "91_180", "181_365", "365plus", "zero_tweet", "unresolved_post")
+INACTIVITY_BUCKETS = ("lt30", "active", "inactive_le30", "31_90", "91_180", "181_365", "365plus",
+                      "zero_tweet", "unresolved_post")
 
 
 @dataclass(frozen=True)
@@ -122,10 +123,14 @@ def classify_account(
     if last_dt is not None and days_since is not None:
         if days_since <= inactive_days:
             status = "active"
-            bucket = "lt30"
+            # lt30 names the default 30-day threshold; other thresholds get a neutral label.
+            bucket = "lt30" if inactive_days == DEFAULT_INACTIVE_DAYS else "active"
         else:
             status = "inactive_post"
-            if days_since <= 90:
+            if days_since <= 30:
+                # Only reachable when inactive_days < 30: inactive, yet no older than 30 days.
+                bucket = "inactive_le30"
+            elif days_since <= 90:
                 bucket = "31_90"
             elif days_since <= 180:
                 bucket = "91_180"
@@ -208,7 +213,10 @@ def summarize_following(
     inactive_days: int = DEFAULT_INACTIVE_DAYS,
 ) -> dict:
     """Aggregate-only Following inactivity summary (zero handles or account ids)."""
-    buckets = Counter(r["bucket"] for r in rows)
+    counts = Counter(r["bucket"] for r in rows)
+    # Drop threshold-specific buckets that do not apply, so the default summary is unchanged.
+    buckets = {b: counts.get(b, 0) for b in INACTIVITY_BUCKETS
+               if b not in ("lt30", "active", "inactive_le30") or counts.get(b, 0)}
     confirmed = [r for r in rows if r["confirmed_inactive"]]
     unresolved = [r for r in rows if r["status"] == "unresolved_post"]
 
@@ -220,7 +228,7 @@ def summarize_following(
         "active": sum(r["status"] == "active" for r in rows),
         "confirmed_inactive": len(confirmed),
         "unresolved_post": len(unresolved),
-        "buckets": {b: buckets.get(b, 0) for b in INACTIVITY_BUCKETS},
+        "buckets": buckets,
         "within_inactive": {
             "mutuals": sum(r["mutual"] is True for r in confirmed),
             "non_mutuals": sum(r["mutual"] is False for r in confirmed),
@@ -228,16 +236,29 @@ def summarize_following(
             "protected": sum(r["protected"] is True for r in confirmed),
             "zero_tweet": sum(r["status"] == "zero_tweet" for r in confirmed),
         },
-        "guardrail_scenarios": {
-            "protect_mutuals": len(unfollow_candidates(rows, Guardrails(protect_mutuals=True))),
-            "unfollow_all": len(unfollow_candidates(rows, Guardrails(protect_mutuals=False))),
-            "protect_mutuals_and_verified": len(
-                unfollow_candidates(rows, Guardrails(protect_mutuals=True, protect_verified=True))
-            ),
-            "protect_mutuals_verified_and_protected": len(
-                unfollow_candidates(
-                    rows, Guardrails(protect_mutuals=True, protect_verified=True, protect_protected=True)
-                )
-            ),
-        },
+        "guardrail_scenarios": _guardrail_scenarios(rows),
+    }
+
+
+def guardrail_key(mutuals: bool, verified: bool, protected: bool) -> str:
+    """Scenario key for one guardrail combination: 'none' or the enabled guards joined by '_'."""
+    parts = [name for name, on in zip(("mutuals", "verified", "protected"), (mutuals, verified, protected)) if on]
+    return "_".join(parts) or "none"
+
+
+def _guardrail_scenarios(rows: list[Mapping]) -> dict:
+    """Candidate counts for all 8 guardrail combinations, plus the Round 1 legacy aliases."""
+    import itertools
+
+    combos = {
+        guardrail_key(m, v, p): len(unfollow_candidates(
+            rows, Guardrails(protect_mutuals=m, protect_verified=v, protect_protected=p)))
+        for m, v, p in itertools.product((False, True), repeat=3)
+    }
+    return {
+        **combos,
+        "protect_mutuals": combos["mutuals"],
+        "unfollow_all": combos["none"],
+        "protect_mutuals_and_verified": combos["mutuals_verified"],
+        "protect_mutuals_verified_and_protected": combos["mutuals_verified_protected"],
     }
