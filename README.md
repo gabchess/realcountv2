@@ -129,6 +129,19 @@ The runner does not call X itself. It tells the caller the next write and journa
 - Scores are heuristics. No precision has been measured on a hand-labelled sample.
 - The direct X API write path in `realcount live execute` needs Enterprise access to the blocking endpoints.
 
+## Following (>30d inactive) cleanup
+
+RealCount also includes a dedicated Following audit and unfollow lane for accounts you follow that have been inactive for more than 30 days (configurable via `--inactive-days`):
+
+- **Classify & audit (read-only):** `realcount pipeline following audit snapshot.json --out-dir /tmp/following-audit`
+  - Classifies accounts into `active` (`<=30d`), `inactive_post` (`31_90`, `91_180`, `181_365`, `365plus`), `zero_tweet`, and `unresolved_post`.
+  - Configurable guardrails (`--protect-mutuals/--no-protect-mutuals`, `--protect-verified`, `--protect-protected`) fail closed when fields are unobserved.
+- **Freeze & run (dry-run default):**
+  - `realcount pipeline following freeze /tmp/following-run /tmp/following-audit/candidates.csv --approve N`
+  - `realcount pipeline following run /tmp/following-run --owner-id <ID>` (dry-run by default; pass `--live` with an OAuth 2.0 user token having `follows.write` scope to call `DELETE /2/users/:source_user_id/following/:target_user_id`, 50/15min per user, separate rate-limit bucket from `blocking`).
+  - Handles HTTP `429` backoff, clean `--daily-cap` exit for multi-day resume, and immediate hard-stop (`STOP` kill switch) on `401`/`403`/lock/challenge.
+- **Masked web export:** `realcount pipeline following export web/demo/realcount/data --owner <handle> --summary ... --run-dir ...` (enforces `export.assert_public`).
+
 ## Tech Stack
 
 - **Language:** Python 3.11+

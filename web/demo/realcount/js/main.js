@@ -4,6 +4,7 @@ import { draw } from "./unit-chart.js";
 import { fmt, shortDate } from "./format.js";
 import { classes, flagRows, flaggedFor, ledger, progress, recencyRows, stoppedDetail } from "./selectors.js";
 import { barList, bind, classLegend, runLog } from "./views.js";
+import { followingBuckets, followingCandidateCount, unfollowLog } from "./following.js";
 import { scoreRows, summarize } from "./audit.js";
 import { toSnapshot } from "./upload.js";
 
@@ -66,6 +67,43 @@ function renderRun(run, forced) {
   runLog($("#run-log"), state === "empty" || state === "idle" ? { recent: [] } : run);
 }
 
+function renderFollowing(fsnap, frun) {
+  if (!fsnap) return;
+  const wi = fsnap.within_inactive || {};
+  bind(document, {
+    followingTotal: fmt(fsnap.total_following),
+    followingActive: fmt(fsnap.active),
+    followingInactive: fmt(fsnap.confirmed_inactive),
+    followingUnresolved: fmt(fsnap.unresolved_post),
+    followingMutuals: fmt(wi.mutuals || 0),
+    followingVerified: fmt(wi.verified || 0),
+    followingProtected: fmt(wi.protected || 0),
+  });
+  barList($("#following-buckets"), followingBuckets(fsnap));
+  const syncFGuards = () => {
+    const g = Object.fromEntries([...document.querySelectorAll(".toggle[data-fguard]")]
+      .map((t) => [t.dataset.fguard, t.getAttribute("aria-pressed") === "true"]));
+    $("#following-candidates-live").textContent = fmt(followingCandidateCount(fsnap, g));
+  };
+  syncFGuards();
+  document.querySelectorAll(".toggle[data-fguard]").forEach((t) => {
+    t.onclick = () => {
+      t.setAttribute("aria-pressed", String(t.getAttribute("aria-pressed") !== "true"));
+      syncFGuards();
+    };
+  });
+  if (frun) {
+    const label = { idle: "Not started", running: "In progress", done: "Finished", stopped: "Stopped" };
+    bind(document, {
+      followingRunState: label[frun.state] || frun.state,
+      followingDone: fmt(frun.done),
+      followingListSize: fmt(frun.list_size),
+      followingPace: frun.pace_text,
+    });
+    unfollowLog($("#following-run-log"), frun);
+  }
+}
+
 function wireUpload(rules, owner) {
   const input = $("#upload");
   const error = $("#upload-error");
@@ -99,10 +137,11 @@ async function main() {
   document.body.dataset.state = "loading";
   if (state === "loading") return;
   try {
-    const [snapshot, run, rules] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json")]);
+    const [snapshot, run, rules, fsnap, frun] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json"), load("following-snapshot.json"), load("following-run.json")]);
     if (state === "empty") { document.body.dataset.state = "empty"; return; }
     renderAudit(snapshot, rules, "Sample: my audit, aggregate counts");
     renderRun(run, state);
+    renderFollowing(fsnap, frun);
     wireUpload(rules, snapshot);
     document.body.dataset.state = "ready";
   } catch (e) {

@@ -112,6 +112,9 @@ def main() -> int:
     args = parser.parse_args()
     snapshot = json.loads((DATA / "snapshot.json").read_text())
     export.assert_public(snapshot, snapshot["owner_handle"])
+    fsnap = json.loads((DATA / "following-snapshot.json").read_text())
+    export.assert_public(fsnap, fsnap["owner_handle"])
+    export.assert_public(json.loads((DATA / "following-run.json").read_text()))
     stale = []
     for path, text in outputs().items():
         if args.check:

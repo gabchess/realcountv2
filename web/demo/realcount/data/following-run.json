@@ -1,0 +1,41 @@
+{
+  "state": "running",
+  "list_size": 142,
+  "done": 5,
+  "failed": 0,
+  "stop_reason": null,
+  "pace_text": "up to 50 unfollows / 15 min",
+  "updated_at": "2026-12-18T13:15:00.000Z",
+  "recent": [
+    {
+      "seq": 5,
+      "handle_masked": "@m•••••a",
+      "done_at_brt": "10:15",
+      "result": "unfollowed"
+    },
+    {
+      "seq": 4,
+      "handle_masked": "@k•••••9",
+      "done_at_brt": "10:14",
+      "result": "unfollowed"
+    },
+    {
+      "seq": 3,
+      "handle_masked": "@d•••••t",
+      "done_at_brt": "10:14",
+      "result": "unfollowed"
+    },
+    {
+      "seq": 2,
+      "handle_masked": "@v•••••3",
+      "done_at_brt": "10:13",
+      "result": "unfollowed"
+    },
+    {
+      "seq": 1,
+      "handle_masked": "@n•••••r",
+      "done_at_brt": "10:13",
+      "result": "unfollowed"
+    }
+  ]
+}

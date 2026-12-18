@@ -6,11 +6,14 @@ import { maskHandle, unmaskedHandles } from "../realcount/js/mask.js";
 import { layout, ORDER } from "../realcount/js/unit-chart.js";
 import { parseCsv, toSnapshot } from "../realcount/js/upload.js";
 import { scoreRows, summarize } from "../realcount/js/audit.js";
+import { followingBuckets, followingCandidateCount } from "../realcount/js/following.js";
 
 const text = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const snapshot = JSON.parse(text("../realcount/data/snapshot.json"));
 const run = JSON.parse(text("../realcount/data/run.json"));
 const rules = JSON.parse(text("../realcount/data/rules.json"));
+const followingSnapshot = JSON.parse(text("../realcount/data/following-snapshot.json"));
+const followingRun = JSON.parse(text("../realcount/data/following-run.json"));
 
 test("classes sum to the total and match the published counts", () => {
   const c = classes(snapshot);
@@ -42,7 +45,7 @@ test("maskHandle keeps only the first and last character", () => {
 });
 
 test("no unmasked handle other than the owner in the page or the data", () => {
-  for (const file of ["../realcount/index.html", "../realcount/data/snapshot.json", "../realcount/data/run.json"]) {
+  for (const file of ["../realcount/index.html", "../realcount/data/snapshot.json", "../realcount/data/run.json", "../realcount/data/following-snapshot.json", "../realcount/data/following-run.json"]) {
     assert.deepEqual(unmaskedHandles(text(file), "gabe_onchain"), [], file);
   }
 });
@@ -104,4 +107,20 @@ test("demo Tech Stack names every README Tech Stack item", () => {
     assert.ok(section.includes(n), "README: " + n);
     assert.ok(stack.includes(n), "demo: " + n);
   }
+});
+
+test("following >30d snapshot buckets sum to total and guardrail toggles match", () => {
+  const buckets = followingBuckets(followingSnapshot);
+  const sum = buckets.reduce((acc, b) => acc + b.n, 0);
+  assert.equal(sum, followingSnapshot.total_following);
+  assert.equal(followingSnapshot.active + followingSnapshot.confirmed_inactive + followingSnapshot.unresolved_post, followingSnapshot.total_following);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: true, protectVerified: false, protectProtected: false }), 142);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: false, protectVerified: false, protectProtected: false }), 406);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: true, protectVerified: true, protectProtected: false }), 72);
+  assert.equal(followingCandidateCount(followingSnapshot, { protectMutuals: true, protectVerified: true, protectProtected: true }), 70);
+});
+
+test("following sample run is synthetic and masked", () => {
+  assert.equal(followingRun.recent.length <= 12, true);
+  assert.ok(followingRun.recent.every((s) => /^@.\\u2022{5}.$/.test(s.handle_masked) || /^@.\u2022{5}.$/.test(s.handle_masked)));
 });

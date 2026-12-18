@@ -120,6 +120,8 @@ def _reject_constant(value):
 # last post comes back in includes.posts with post.fields=created_at.
 FOLLOWER_FIELDS = ("connection_status,created_at,description,profile_image_url,protected,"
                    "public_metrics,verified")
+FOLLOWING_FIELDS = FOLLOWER_FIELDS + ",verified_type"
+VERIFIED_TYPES = frozenset({"none", "blue", "business", "government"})
 FOLLOWER_EXPANSIONS = "most_recent_post_id"
 POST_FIELDS = "created_at"
 PROFILE_STRINGS = ("created_at", "description", "profile_image_url", "most_recent_post_id")
@@ -207,12 +209,15 @@ class XClient:
         if not isinstance(data, dict) or data.get("id") != expected:
             raise LiveError("Authenticated user ID does not match the expected owner.")
 
-    def page(self, owner, kind, size, cursor=None):
+    def page(self, owner, kind, size, cursor=None, *, rich=None):
         if kind not in ("followers", "following", "blocking") or type(size) is not int or not 1 <= size <= 1000:
             raise LiveError("Invalid X list or page size.")
+        expand_profiles = (kind == "followers") if rich is None else bool(rich)
+        if expand_profiles and kind not in ("followers", "following"):
+            raise LiveError("Profile expansion is only supported for followers and following.")
         params = {"max_results": size}
-        if kind == "followers":
-            params["user.fields"] = FOLLOWER_FIELDS
+        if expand_profiles:
+            params["user.fields"] = FOLLOWER_FIELDS if kind == "followers" else FOLLOWING_FIELDS
             params["expansions"] = FOLLOWER_EXPANSIONS
             params["post.fields"] = POST_FIELDS
         if cursor is not None:
@@ -229,7 +234,7 @@ class XClient:
         next_token = meta.get("next_token")
         if "next_token" in meta and (not isinstance(next_token, str) or not 1 <= len(next_token) <= 4096):
             raise XError("Invalid X continuation.")
-        post_times = included_post_times(body) if kind == "followers" else {}
+        post_times = included_post_times(body) if expand_profiles else {}
         observed = []
         for row in rows:
             if not isinstance(row, dict):
@@ -239,27 +244,47 @@ class XClient:
             except LiveError:
                 raise XError("Invalid X user on list page.") from None
             facts = {"id": uid}
-            if kind == "followers":
+            if expand_profiles:
                 handle = row.get("username")
                 if handle is not None and (not isinstance(handle, str) or not handle.isprintable() or len(handle) > 256):
-                    raise XError("Invalid X username on follower page.")
+                    raise XError("Invalid X username on list page.")
                 facts["username"] = handle
                 for key in ("verified", "protected"):
                     value = row.get(key)
                     if value is not None and type(value) is not bool:
-                        raise XError("Invalid X safeguard on follower page.")
+                        raise XError("Invalid X safeguard on list page.")
                     facts[key] = value
+                if "verified_type" in row and row["verified_type"] is not None:
+                    vtype = row["verified_type"]
+                    if not isinstance(vtype, str) or vtype not in VERIFIED_TYPES:
+                        raise XError("Invalid X verified_type on list page.")
+                    facts["verified_type"] = vtype
                 facts.update(profile_facts(row))
                 if "connection_status" in row:
                     status = row["connection_status"]
                     if not isinstance(status, list) or not all(v in CONNECTION_STATUS for v in status):
-                        raise XError("Invalid X connection status on follower page.")
+                        raise XError("Invalid X connection status on list page.")
                     facts["connection_status"] = status
                 post_id = facts.get("most_recent_post_id")
                 if post_id in post_times:
                     facts["last_post_at"] = post_times[post_id]
             observed.append(facts)
         return observed, next_token
+
+    def following_page(self, owner, size=1000, cursor=None):
+        """Fetch one enriched page of accounts the owner follows."""
+        return self.page(owner, "following", size, cursor, rich=True)
+
+    def unfollow(self, owner, target):
+        """Unfollow target via DELETE /2/users/{owner}/following/{target}."""
+        owner = user_id(owner)
+        target = user_id(target)
+        result = self._request("DELETE", f"/2/users/{owner}/following/{target}")
+        data = result.get("data")
+        if (not isinstance(data, dict) or data.get("following") is not False
+                or data.get("target_user_id", target) != target
+                or data.get("source_user_id", owner) != owner):
+            raise XError("X unfollow acknowledgement was ambiguous.")
 
     def change(self, owner, target, *, block):
         path = f"/2/users/{user_id(owner)}/blocking"

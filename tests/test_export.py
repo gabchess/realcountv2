@@ -85,3 +85,6 @@ def test_committed_web_data_is_current_and_public():
     snapshot = json.loads((data / "snapshot.json").read_text())
     export.assert_public(snapshot, snapshot["owner_handle"])
     export.assert_public(json.loads((data / "run.json").read_text()))
+    fsnap = json.loads((data / "following-snapshot.json").read_text())
+    export.assert_public(fsnap, fsnap["owner_handle"])
+    export.assert_public(json.loads((data / "following-run.json").read_text()))
