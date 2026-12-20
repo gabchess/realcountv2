@@ -20,7 +20,7 @@ record journals the response and prints the next step with its wait_s. With --wa
 | Writes happen in order. | record refuses any step other than the one next returned. |
 | An unblock is never skipped. | next returns a pending unblock before any new block. |
 | A failed unblock is retried 3 times, 10 s apart. | The third failure stops the run with the account still blocked. |
-| 429, 403, 401, locks and challenges stop the run. | Matched in the response text, with no automatic retry. |
+| 403, 401, locks and challenges stop the run. A 429 backs off. | Matched in the response text. A 429 waits for its reset and retries the same step; three 429s in a row stop the run. The 24-hour cap exits 5, a same-cell connector skip exits 8. |
 | Pace: 5 to 20 s block to unblock, 30 to 40 s between accounts. | Uniform jitter from random.Random. |
 | Kill switch. | Any STOP file in the run folder. |
 | Private files. | targets.csv, journal.jsonl and STOP are created 0600 in a 0700 folder. |

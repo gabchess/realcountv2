@@ -74,14 +74,14 @@ realcount pipeline run record runs/r1 1 block OK '{"data":{"blocking":true}}' --
 realcount pipeline run stats runs/r1
 ```
 
-`approved.csv` needs the columns `id`, `username`, `mutual`, `verified` and `protected`, and freeze refuses any row whose guard columns are missing or not false. `next` exits 3 when the run is stopped and 4 when it is done. After a stop, `next` still hands out the unblock of an account that is blocked, and `record` still journals the outcome of a write that was in flight. See [docs/soft-block-runner.md](docs/soft-block-runner.md).
+`approved.csv` needs the columns `id`, `username`, `mutual`, `verified` and `protected`, and freeze refuses any row whose guard columns are missing or not false. `next` exits 3 when the run is stopped and 4 when it is done. `record` exits 5 at the 24-hour daily cap and 8 when the connector skipped the call in the same cell. After a stop, `next` still hands out the unblock of an account that is blocked, and `record` still journals the outcome of a write that was in flight. See [docs/soft-block-runner.md](docs/soft-block-runner.md).
 
 ## How it works
 
 1. **Read.** X API v2, read-only: followers with profile fields, public counts, connection status and the most recent post expansion.
 2. **Score.** [realcount/signals.py](realcount/signals.py) flags activity, avatar, bio, handle, follow counts and account age. Scores are heuristics.
 3. **Approval gate.** The owner reviews the candidates and freezes the list with a typed count. Mutual, verified and protected accounts are refused, and so are accounts whose guard fields are unknown.
-4. **Approved removal.** Paced, with 30 to 40 s between accounts, only from the frozen list. Any 429, 403 or 401, a lock or a challenge stops the run. A failed unblock is retried up to 3 times, then the run stops with the account flagged.
+4. **Approved removal.** Paced, with 30 to 40 s between accounts, only from the frozen list. A 403 or 401, a lock or a challenge stops the run. A 429 backs off until its reset, and three 429s in a row stop the run. A failed unblock is retried up to 3 times, then the run stops with the account flagged.
 5. **Journal.** One JSONL line per write. A STOP file halts the run. Run files are 0600 and can be purged after 30 days.
 6. **Clean census.** Followers not flagged, plus the flagged ones you kept.
 
