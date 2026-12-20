@@ -14,9 +14,11 @@ dependencies = ["relate-db==1.4.0", "typer==0.29.3"]
 [project.optional-dependencies]
 dev = ["pytest==9.2.0"]
 ui = ["streamlit==1.67.0"]
+neo4j = ["neo4j>=5.20,<6"]
 
 [project.scripts]
 realcount = "realcount.cli:app"
+realcount-graphstore = "realcount.graphstore.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["realcount*"]
