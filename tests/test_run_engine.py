@@ -517,3 +517,102 @@ def test_cli_exit_codes_for_daily_cap_and_skip(tmp_path):
     res = cli.invoke(app, ["pipeline", "run", "record", str(r.dir), "1", "block", "FAIL", "403 Forbidden"])
     assert res.exit_code == 3
     assert cli.invoke(app, ["pipeline", "run", "next", str(r.dir)]).exit_code == 3
+
+# --- review round: multiple pending unblocks, purge, imported unfollow runs ---
+
+def legacy_soft(tmp_path, entries, n=3):
+    src = tmp_path / "legacy-soft"
+    src.mkdir()
+    (src / "targets.csv").write_text("seq,id,username\n" + "".join(f"{i},80000{i},a{i}\n" for i in range(1, n + 1)))
+    (src / "journal.jsonl").write_text("".join(json.dumps(
+        {"at": "2026-12-18T10:00:00-03:00", "seq": str(seq), "id": f"80000{seq}", "username": f"a{seq}",
+         "action": action, "status": status, "response": "ok"}) + "\n" for seq, action, status in entries))
+    return src
+
+
+def test_imported_soft_block_unblocks_every_blocked_account_before_done(tmp_path):
+    src = legacy_soft(tmp_path, [(1, "block", "OK"), (2, "block", "OK"), (3, "block", "OK"), (2, "unblock", "OK")])
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "soft_block")
+    r = Runner(dest)
+    seen = []
+    for _ in range(3):
+        step = r.next()
+        seen.append((step.action, step.seq))
+        if step.action != "unblock":
+            break
+        r.record(step.seq, "unblock", True, "ok")
+    assert seen == [("unblock", "1"), ("unblock", "3"), ("DONE", None)]
+    assert r.stats()["blocked_not_unblocked"] == 0
+    r.store.rebuild()
+    assert r.next().action == "DONE"
+
+
+def test_pending_unblocks_go_in_seq_order_after_cleanup(tmp_path):
+    src = legacy_soft(tmp_path, [(2, "block", "OK"), (1, "block", "OK")])
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "soft_block")
+    r = Runner(dest)
+    assert (r.next().action, r.next().seq) == ("unblock", "1")
+
+
+def leftovers(run_dir):
+    names = {"state.sqlite", "state.sqlite-wal", "state.sqlite-shm", ".run-sync", ".run.lock",
+             "targets.csv", "journal.jsonl"}
+    return sorted(p.name for p in run_dir.iterdir() if p.name in names)
+
+
+def test_runner_purge_removes_derived_state_and_lock(tmp_path):
+    clock = Clock()
+    r = Runner(tmp_path / "run", clock=clock, mode="block_only")
+    r.freeze(rows(1), 1)
+    r.record("1", "block", True, "ok")
+    clock.now += 31 * 86400
+    assert r.purge() == ["targets.csv", "journal.jsonl"]
+    assert leftovers(r.dir) == []
+
+
+def test_unfollow_purge_removes_derived_state_and_lock(tmp_path):
+    u = UnfollowRunner(tmp_path / "u", pace_s=0.0, clock=lambda: "2026-01-01T00:00:00+00:00")
+    u.freeze([{"id": "100001", "username": "a"}], 1)
+    u.record("1", True, "unfollowed", status_code=200)
+    u.stats()
+    assert u.purge() == ["targets.csv", "journal.jsonl"]
+    assert leftovers(u.dir) == []
+
+
+def legacy_unfollow(tmp_path):
+    src = tmp_path / "legacy-unfollow"
+    src.mkdir()
+    (src / "targets.csv").write_text("seq,id,username\n1,100001,a\n2,100002,b\n3,100003,c\n")
+    (src / "journal.jsonl").write_text(json.dumps(
+        {"at": "2026-12-18T10:00:00+00:00", "action": "unfollow", "seq": "1", "id": "100001",
+         "username": "a", "status": "OK", "response": "unfollowed"}) + "\n")
+    return src
+
+
+def test_imported_unfollow_run_resumes(tmp_path):
+    src = legacy_unfollow(tmp_path)
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "unfollow")
+    u = UnfollowRunner(dest, pace_s=0.0)
+    assert (u.next().action, u.next().seq) == ("unfollow", "2")
+    assert u.stats() == {"targets": 3, "done": 1, "failed": 0, "remaining": 2, "stopped": False}
+    u.record("2", True, "unfollowed", status_code=200)
+    assert u.next().seq == "3"
+
+
+def test_imported_unfollow_run_rejects_a_changed_list(tmp_path):
+    src = legacy_unfollow(tmp_path)
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "unfollow")
+    with open(dest / "targets.csv", "a") as handle:
+        handle.write("4,100004,d\n")
+    with pytest.raises(RunError, match="digest"):
+        UnfollowRunner(dest).next()
+
+
+def test_unfollow_run_without_freeze_or_import_is_still_refused(tmp_path):
+    src = legacy_unfollow(tmp_path)
+    with pytest.raises(RunError, match="freeze record"):
+        UnfollowRunner(src).next()

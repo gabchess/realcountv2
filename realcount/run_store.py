@@ -30,6 +30,8 @@ from .x_api import LiveError
 TARGETS, JOURNAL, STOP = "targets.csv", "journal.jsonl", "STOP"
 STATE, LOCK, SYNC = "state.sqlite", ".run.lock", ".run-sync"
 SCHEMA_VERSION = "1"
+PENDING_FOLLOWUP_INDEX = ("CREATE INDEX IF NOT EXISTS pending_followup ON target_state (seq) "
+                         "WHERE block_status = 'OK' AND COALESCE(followup_status, '') <> 'OK'")
 TARGET_FIELDS = ("seq", "id", "username")
 
 _SCHEMA = """
@@ -144,6 +146,7 @@ class RunStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(_SCHEMA)
+        self.db.execute(PENDING_FOLLOWUP_INDEX)
         if fresh or self._meta("schema") != SCHEMA_VERSION or self._stale():
             self._rebuild_locked()
 
@@ -345,8 +348,6 @@ class RunStore:
             self._move("block", before, after)
             self.db.execute("UPDATE target_state SET block_status=?, block_retry=?, attempts=attempts+1, last_at=? "
                             "WHERE seq=?", (status, retry, e.get("at"), seq))
-            if status == "OK" and self.mode is not Mode.BLOCK_ONLY:
-                self._queue_followup(seq)
             self._advance_cursor("next_block", lambda st: st["block_status"] is None
                                  or (st["block_status"] == "FAIL" and st["block_retry"]))
             return
@@ -379,19 +380,15 @@ class RunStore:
             seq += 1
         self.set_meta(key, seq)
 
-    def _queue_followup(self, seq: int) -> None:
-        """Soft-block runs finish one unblock before the next block, so one head is enough."""
-        head = self._meta("followup_head")
-        if head in (None, "") or self.state(head)["followup_status"] == "OK":
-            self.set_meta("followup_head", seq)
-
     def followup_head(self) -> int | None:
-        head = self._meta("followup_head")
-        if head in (None, ""):
-            return None
-        if self.state(head)["followup_status"] == "OK":
-            return None
-        return int(head)
+        """The lowest seq that is blocked but not yet unblocked, from the partial index (one row read).
+
+        Reading target_state itself, rather than a stored head, keeps every outstanding unblock after a
+        replay of an imported journal that blocked several accounts without unblocking them."""
+        row = self.db.execute(
+            "SELECT seq FROM target_state WHERE block_status = 'OK' AND COALESCE(followup_status, '') <> 'OK' "
+            "ORDER BY seq LIMIT 1").fetchone()
+        return row[0] if row else None
 
     # mutations --------------------------------------------------------------
     def commit(self, entries: list[Mapping], *, before: Callable[[], None] | None = None) -> None:

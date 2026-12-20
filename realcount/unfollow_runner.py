@@ -149,11 +149,15 @@ class UnfollowRunner:
         if not path.exists():
             raise RunError("No frozen targets.csv in run folder.")
         with self.store.locked():
-            if self.store.meta_int("freeze_count") != 1:
+            freezes = self.store.meta_int("freeze_count")
+            imported = freezes == 0 and self.store.meta("imported") == "1"
+            if freezes != 1 and not imported:
                 raise RunError("Expected exactly one freeze record in journal.jsonl; the list is not approved.")
             text = path.read_text(encoding="utf-8")
             if self.store.meta("frozen_sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
                 raise RunError("targets.csv digest does not match the frozen journal entry.")
+            if imported and self.store.mode is not Mode.UNFOLLOW:
+                raise RunError("This run was imported in another mode; it is not an unfollow run.")
             return list(csv.DictReader(io.StringIO(text)))
 
     def journal(self) -> list[dict]:
@@ -264,20 +268,32 @@ class UnfollowRunner:
             }
 
     def purge(self, days: int = PURGE_DAYS) -> list[str]:
-        """Delete run artifacts once the newest journal line is older than days."""
-        entries = self.journal()
-        if not entries:
-            return []
-        newest = max(datetime.fromisoformat(e["at"]) for e in entries)
-        if datetime.now(timezone.utc) - newest < timedelta(days=days):
-            raise RunError(f"Newest journal entry is under {days} days old.")
+        """Delete run artifacts once the newest journal line is older than days.
+
+        Also removes the derived SQLite state, its sidecars, the sync marker and the lock file, so no
+        copy of the target list stays behind."""
         removed = []
-        for name in (TARGETS, JOURNAL, STOP):
-            path = self._path(name)
-            if path.exists():
-                path.unlink()
-                removed.append(name)
-        return removed
+        with self.store.locked():
+            entries = self.store.journal()
+            if not entries:
+                return []
+            newest = max(datetime.fromisoformat(e["at"]) for e in entries)
+            if datetime.now(timezone.utc) - newest < timedelta(days=days):
+                raise RunError(f"Newest journal entry is under {days} days old.")
+            self.store.db.close()
+            self.store.db = None
+            removed = []
+            for name in (TARGETS, JOURNAL, STOP, "state.sqlite", "state.sqlite-wal", "state.sqlite-shm",
+                         ".run-sync"):
+                path = self._path(name)
+                if path.exists():
+                    path.unlink()
+                    removed.append(name)
+        if not removed:
+            return []
+        if self._path(".run.lock").exists():
+            self._path(".run.lock").unlink()
+        return [n for n in removed if n in (TARGETS, JOURNAL, STOP)]
 
 
 def _rate_limit_wait(exc: XError, now_ts: float) -> float:

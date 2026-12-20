@@ -305,6 +305,7 @@ class Runner:
 
         Refuses while an account is blocked but not yet unblocked, except in block_only mode,
         where a blocked account that stays blocked is the finished state."""
+        removed = []
         with self.store.locked():
             entries = self.store.journal()
             if not entries:
@@ -326,7 +327,11 @@ class Runner:
                 if self._path(name).exists():
                     self._path(name).unlink()
                     removed.append(name)
-            return [n for n in removed if n in (TARGETS, JOURNAL, STOP)]
+        if not removed:
+            return []
+        if self._path(".run.lock").exists():
+            self._path(".run.lock").unlink()
+        return [n for n in removed if n in (TARGETS, JOURNAL, STOP)]
 
 
 def _csv(rows: list[Mapping]) -> str:
