@@ -180,7 +180,12 @@ class RunStore:
         size = journal.stat().st_size if journal.exists() else 0
         sync = self.path(SYNC)
         synced = sync.read_text().strip() if sync.exists() else None
-        return self._meta("journal_bytes") != str(size) or synced != str(size)
+        if self._meta("journal_bytes") != str(size) or synced != str(size):
+            return True
+        # The cached targets must come from the targets.csv that is on disk now.
+        targets = self.path(TARGETS)
+        digest = self.digest() if targets.exists() else None
+        return self._meta("targets_sha256") != digest
 
     # meta -------------------------------------------------------------------
     def _meta(self, key: str, default: str | None = None) -> str | None:
@@ -283,6 +288,8 @@ class RunStore:
         self.db.executemany("INSERT INTO targets VALUES (?,?,?,?)", rows)
         self.db.executemany("INSERT INTO target_state (seq) VALUES (?)", [(r[0],) for r in rows])
         self.set_meta("targets", len(rows))
+        targets = self.path(TARGETS)
+        self.set_meta("targets_sha256", self.digest() if targets.exists() else None)
         self.set_meta("next_block", 1 if rows else 0)
         self.set_meta("next_followup", 1 if rows else 0)
 

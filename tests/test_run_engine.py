@@ -778,3 +778,14 @@ def test_import_leaves_no_staging_folder_behind(tmp_path):
     dest = tmp_path / "copy"
     import_journal(src, dest, "block_only")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["copy", "legacy"]
+
+
+def test_cached_targets_follow_the_validated_csv_after_a_temporary_change(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    csv_path = r.dir / "targets.csv"
+    approved = csv_path.read_bytes()
+    csv_path.write_bytes(approved.replace(b"900000", b"999999"))
+    r.stats()  # rebuilds state from the changed list
+    csv_path.write_bytes(approved)
+    step = Runner(r.dir).next()
+    assert (step.action, step.id) == ("block", "900000")
