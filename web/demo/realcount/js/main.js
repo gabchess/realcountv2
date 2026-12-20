@@ -169,15 +169,18 @@ async function main() {
     renderAudit(snapshot, rules, "Sample: my audit, aggregate counts");
     wireCensusPreview();
     renderRun(run, state);
-    const [followingData, graphData] = await Promise.all([following, graphPromise]);
+    const followingData = await following;
     const section = $("#following");
     if (followingData) renderFollowing(...followingData);
     else if (section) section.hidden = true;
-    const graphSection = $("#graph-ledger");
-    if (graphData && graphSection) renderGraphLedger(graphSection, graphData);
-    else if (graphSection) graphSection.hidden = true;
     wireUpload(rules, snapshot);
     document.body.dataset.state = "ready";
+    // The optional Graph Ledger renders when graph.json arrives and never holds up the dashboard.
+    const graphSection = $("#graph-ledger");
+    graphPromise.then((graphData) => {
+      if (graphData && graphSection) renderGraphLedger(graphSection, graphData);
+      else if (graphSection) graphSection.hidden = true;
+    });
   } catch (e) {
     document.body.dataset.state = "empty";
     $("#empty-reason").textContent = "The snapshot did not load.";

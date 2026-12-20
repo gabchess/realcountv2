@@ -88,3 +88,12 @@ test("every named import in main.js exists on its target ES module", async () =>
     }
   }
 });
+
+test("a slow graph.json never delays the Following lane, upload wiring or the ready state", () => {
+  const src = text("../realcount/js/main.js");
+  assert.ok(!/await\s+(graphPromise|Promise\.all\(\[[^\]]*graphPromise)/.test(src), "graph.json is awaited on the readiness path");
+  const ready = src.indexOf('document.body.dataset.state = "ready"');
+  const graphRender = src.indexOf("graphPromise.then(");
+  assert.ok(ready > 0 && graphRender > ready, "graph ledger should render after the dashboard is ready");
+  assert.ok(src.indexOf("wireUpload(rules, snapshot)") < ready);
+});
