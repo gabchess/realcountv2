@@ -23,7 +23,7 @@ from pathlib import Path
 import sqlite3
 from typing import Callable, Mapping
 
-from .live_budget import OwnerFiles
+from .live_budget import OwnerFiles, _safe
 from .run_policy import Mode, is_rate_limited
 from .x_api import LiveError
 
@@ -62,6 +62,15 @@ class RunLock(OwnerFiles):
         self.store = self.directory / TARGETS
         self.lock = self.directory / LOCK
         self.money = self.directory / STATE
+
+    def check(self):
+        """OwnerFiles checks, plus the run files this store reads and writes."""
+        super().check()
+        for name in (JOURNAL, STOP, SYNC):
+            path = self.directory / name
+            _safe(path)
+            if path.exists() and not path.is_file():
+                raise LiveError("Expected a regular run file.")
 
     @contextmanager
     def locked(self, blocking: bool = False):
@@ -431,7 +440,7 @@ class RunStore:
                 self.add_meta("unfollow_failed", (status == "FAIL") - (st["block_status"] == "FAIL"))
             self.db.execute("UPDATE target_state SET block_status=?, attempts=attempts+1, last_at=? WHERE seq=?",
                             (status, e.get("at"), seq))
-            self._advance_cursor("next_block", lambda st: st["block_status"] is None)
+            self.next_open_seq("unfollow")
             return
         if action == "block":
             before = self._block_bucket(st)
@@ -440,8 +449,7 @@ class RunStore:
             self._move("block", before, after)
             self.db.execute("UPDATE target_state SET block_status=?, block_retry=?, attempts=attempts+1, last_at=? "
                             "WHERE seq=?", (status, retry, e.get("at"), seq))
-            self._advance_cursor("next_block", lambda st: st["block_status"] is None
-                                 or (st["block_status"] == "FAIL" and st["block_retry"]))
+            self.next_open_seq("block")
             return
         before = st["followup_status"]
         self._move("unblock", before, status)
@@ -466,12 +474,27 @@ class RunStore:
         if after is not None:
             self.add_meta(f"{kind}_{after}", 1)
 
-    def _advance_cursor(self, key: str, still_open) -> None:
-        """Move the cursor past finished targets so planning starts at the next open one."""
-        seq, total = self.meta_int(key, 1), self.max_seq()
-        while 0 < seq <= total and (self.target(seq) is None or not still_open(self.state(seq))):
-            seq += 1
-        self.set_meta(key, seq)
+    def next_open_seq(self, kind: str) -> int | None:
+        """The lowest seq at or after the cursor that still needs a block (or unfollow), by one indexed lookup.
+
+        kind "block": never attempted, or last failed with a rate limit or same-cell skip.
+        kind "unfollow": never attempted. The cursor moves forward once, in one commit."""
+        cursor = self.meta_int("next_block", 1)
+        if kind == "unfollow":
+            where = "s.block_status IS NULL"
+        else:
+            where = "(s.block_status IS NULL OR (s.block_status = 'FAIL' AND s.block_retry = 1))"
+        row = self.db.execute(f"SELECT s.seq FROM target_state s WHERE s.seq >= ? AND {where} "
+                              "ORDER BY s.seq LIMIT 1", (cursor,)).fetchone()
+        found = row[0] if row else None
+        new_cursor = found if found is not None else self.max_seq() + 1
+        if new_cursor != cursor and self.db.in_transaction:  # replay: the open transaction commits it
+            self.set_meta("next_block", new_cursor)
+        elif new_cursor != cursor:
+            self.db.execute("BEGIN IMMEDIATE")
+            self.set_meta("next_block", new_cursor)
+            self.db.execute("COMMIT")
+        return found
 
     def followup_head(self) -> int | None:
         """The lowest seq that is blocked but not yet unblocked, from the partial index (one row read).

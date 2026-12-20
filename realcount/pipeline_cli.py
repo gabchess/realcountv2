@@ -58,11 +58,7 @@ def run_freeze(run_dir: RunDir, approved_list: Path,
     Every guard column must be present and false on every row."""
     with open(approved_list, newline="") as handle:
         rows = list(csv.DictReader(handle))
-    try:
-        _emit({"frozen": len(rows), "sha256": Runner(run_dir).freeze(rows, approve)})
-    except RunError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    _emit(_runner_call(lambda: {"frozen": len(rows), "sha256": Runner(run_dir).freeze(rows, approve)}))
 
 
 def _step_exit(step) -> None:
@@ -110,17 +106,13 @@ def run_stats(run_dir: RunDir) -> None:
 @run_app.command("stop")
 def run_stop(run_dir: RunDir, reason: str) -> None:
     """Pull the kill switch."""
-    _emit(Runner(run_dir).stop(reason).as_dict())
+    _emit(_runner_call(lambda: Runner(run_dir).stop(reason)).as_dict())
 
 
 @run_app.command("purge")
 def run_purge(run_dir: RunDir, days: int = 30) -> None:
     """Delete run artifacts older than DAYS."""
-    try:
-        _emit({"removed": Runner(run_dir).purge(days)})
-    except RunError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    _emit(_runner_call(lambda: {"removed": Runner(run_dir).purge(days)}))
 
 
 @run_app.command("import-journal")
@@ -226,11 +218,7 @@ def following_freeze(
 
     with open(approved_list, newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
-    try:
-        _emit({"frozen": len(rows), "sha256": UnfollowRunner(run_dir).freeze(rows, approve)})
-    except RunError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    _emit(_runner_call(lambda: {"frozen": len(rows), "sha256": UnfollowRunner(run_dir).freeze(rows, approve)}))
 
 
 @following_app.command("next")
@@ -238,7 +226,7 @@ def following_next(run_dir: RunDir) -> None:
     """Print the next unfollow step. Exit 3 when stopped, 4 when done."""
     from .unfollow_runner import UnfollowRunner
 
-    _step_exit(UnfollowRunner(run_dir).next())
+    _step_exit(_runner_call(lambda: UnfollowRunner(run_dir).next()))
 
 
 @following_app.command("record")
@@ -255,11 +243,7 @@ def following_record(
     if status not in ("OK", "FAIL"):
         typer.echo("Use OK or FAIL.", err=True)
         raise typer.Exit(2)
-    try:
-        step = UnfollowRunner(run_dir).record(seq, status == "OK", response)
-    except RunError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    step = _runner_call(lambda: UnfollowRunner(run_dir).record(seq, status == "OK", response))
     if wait and step.wait_s:
         time.sleep(step.wait_s)
     _step_exit(step)
@@ -286,11 +270,7 @@ def following_run(
         except LiveError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from None
-    try:
-        result = execute_unfollows(runner, client, owner_id, live=live, daily_cap=daily_cap)
-    except (RunError, LiveError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    result = _runner_call(lambda: execute_unfollows(runner, client, owner_id, live=live, daily_cap=daily_cap))
     _emit(result)
 
 
@@ -298,7 +278,7 @@ def following_run(
 def following_stats(run_dir: RunDir) -> None:
     from .unfollow_runner import UnfollowRunner
 
-    _emit(UnfollowRunner(run_dir).stats())
+    _emit(_runner_call(lambda: UnfollowRunner(run_dir).stats()))
 
 
 @following_app.command("stop")
@@ -306,7 +286,7 @@ def following_stop(run_dir: RunDir, reason: str) -> None:
     """Pull the kill switch on an unfollow run."""
     from .unfollow_runner import UnfollowRunner
 
-    _emit(UnfollowRunner(run_dir).stop(reason).as_dict())
+    _emit(_runner_call(lambda: UnfollowRunner(run_dir).stop(reason)).as_dict())
 
 
 @following_app.command("purge")
@@ -314,11 +294,7 @@ def following_purge(run_dir: RunDir, days: int = 30) -> None:
     """Delete unfollow run artifacts older than DAYS."""
     from .unfollow_runner import UnfollowRunner
 
-    try:
-        _emit({"removed": UnfollowRunner(run_dir).purge(days)})
-    except RunError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    _emit(_runner_call(lambda: {"removed": UnfollowRunner(run_dir).purge(days)}))
 
 
 @following_app.command("export")

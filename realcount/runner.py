@@ -155,18 +155,10 @@ class Runner:
             if head is not None:
                 t = s.target(head)
                 return Step("unblock", t["seq"], t["id"], t["username"])
-        seq = s.meta_int("next_block", 1)
-        total = s.max_seq()
-        while 0 < seq <= total:
-            st = s.state(seq)
-            if s.target(seq) is not None and (
-                    st["block_status"] is None or (st["block_status"] == "FAIL" and st["block_retry"])):
-                t = s.target(seq)
-                return Step("block", t["seq"], t["id"], t["username"])
-            seq += 1
-            s.db.execute("BEGIN IMMEDIATE")
-            s.set_meta("next_block", seq)
-            s.db.execute("COMMIT")
+        seq = s.next_open_seq("block")
+        if seq is not None:
+            t = s.target(seq)
+            return Step("block", t["seq"], t["id"], t["username"])
         return Step("DONE")
 
     def _pending(self) -> Step | None:

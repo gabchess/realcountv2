@@ -389,12 +389,11 @@ def test_failed_journal_append_rolls_back_sqlite(tmp_path):
     before = dump(r.dir)
     journal = r.dir / "journal.jsonl"
     saved = journal.read_bytes()
-    journal.unlink()
-    journal.mkdir()  # appending now fails
+    journal.chmod(0o400)  # appending now fails
     with pytest.raises(OSError):
         r.record("1", "block", True, "ok")
-    journal.rmdir()
-    journal.write_bytes(saved)
+    journal.chmod(0o600)
+    assert journal.read_bytes() == saved
     os.chmod(journal, 0o600)
     assert dump(r.dir) == before
     assert r.next().seq == "1"
@@ -934,3 +933,110 @@ def test_windows_blocking_lock_uses_byte_zero(tmp_path, monkeypatch):
     with lock.locked(blocking=True):
         pass
     assert seen == [(FakeMsvcrt.LK_NBLCK, 0), (FakeMsvcrt.LK_UNLCK, 0)]
+
+
+# --- Reviewer round 1 ---
+
+def test_imported_crlf_unfollow_list_keeps_its_digest(tmp_path):
+    src = legacy_unfollow(tmp_path)
+    (src / "targets.csv").write_bytes(b"seq,id,username\r\n1,100001,a\r\n2,100002,b\r\n3,100003,c\r\n")
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "unfollow")
+    u = UnfollowRunner(dest, pace_s=0.0)
+    assert (u.next().action, u.next().seq) == ("unfollow", "2")
+
+
+def sparse(tmp_path, mode):
+    src = tmp_path / "legacy-sparse"
+    src.mkdir()
+    (src / "targets.csv").write_text("seq,id,username\n5000,800001,a\n")
+    action = "unfollow" if mode == "unfollow" else "block"
+    (src / "journal.jsonl").write_text("")
+    dest = tmp_path / "copy-sparse"
+    import_journal(src, dest, mode)
+    return dest
+
+
+def count_commits(run_dir, call):
+    commits = []
+    original = RunStore._open
+
+    def traced(self):
+        original(self)
+        self.db.set_trace_callback(lambda sql: commits.append(sql) if sql.strip().upper() == "COMMIT" else None)
+
+    RunStore._open = traced
+    try:
+        result = call()
+    finally:
+        RunStore._open = original
+    return result, len(commits)
+
+
+def test_sparse_block_seq_plans_without_per_gap_commits(tmp_path):
+    dest = sparse(tmp_path, "block_only")
+    step, commits = count_commits(dest, lambda: Runner(dest).next())
+    assert (step.action, step.seq) == ("block", "5000")
+    assert commits <= 2
+
+
+def test_sparse_unfollow_seq_plans_without_per_gap_commits(tmp_path):
+    dest = sparse(tmp_path, "unfollow")
+    step, commits = count_commits(dest, lambda: UnfollowRunner(dest).next())
+    assert (step.action, step.seq) == ("unfollow", "5000")
+    assert commits <= 2
+
+
+@pytest.mark.parametrize("name", ["journal.jsonl", "STOP", ".run-sync"])
+def test_run_lock_refuses_symlinked_run_files(tmp_path, name):
+    r = frozen(tmp_path, 2)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep\n")
+    target = r.dir / name
+    if target.exists():
+        target.unlink()
+    target.symlink_to(outside)
+    with pytest.raises(LiveError):
+        Runner(r.dir).stats()
+    assert outside.read_text() == "keep\n"
+
+
+def test_run_lock_refuses_hard_linked_journal(tmp_path):
+    r = frozen(tmp_path, 2)
+    os.link(r.dir / "journal.jsonl", tmp_path / "alias.jsonl")
+    with pytest.raises(LiveError):
+        Runner(r.dir).next()
+
+
+def torn(run_dir):
+    with open(run_dir / "journal.jsonl", "a") as handle:
+        handle.write('{"torn')
+
+
+@pytest.mark.parametrize("argv", [
+    ["pipeline", "run", "freeze"],
+    ["pipeline", "run", "stop"],
+    ["pipeline", "run", "purge"],
+    ["pipeline", "following", "next"],
+    ["pipeline", "following", "record"],
+    ["pipeline", "following", "stats"],
+    ["pipeline", "following", "stop"],
+    ["pipeline", "following", "purge"],
+])
+def test_cli_reports_a_torn_journal_cleanly(tmp_path, argv):
+    if argv[1] == "following":
+        u = UnfollowRunner(tmp_path / "u", pace_s=0.0)
+        u.freeze([{"id": "100001", "username": "a"}], 1)
+        run = tmp_path / "u"
+    else:
+        run = frozen(tmp_path, 2).dir
+    torn(run)
+    extra = {"freeze": [str(tmp_path / "none.csv"), "--approve", "1"], "stop": ["reason"],
+             "record": ["1", "OK", "unfollowed"]}.get(argv[-1], [])
+    if argv[-1] == "freeze":
+        (tmp_path / "none.csv").write_text("id,username,mutual,verified,protected\n1,a,false,false,false\n")
+    res = CliRunner().invoke(app, [*argv, str(run), *extra])
+    assert res.exit_code == 1, res.output
+    assert "Traceback" not in res.output and res.output.strip()
+    if argv[-1] != "freeze":  # freeze refuses the existing run before it reads the journal
+        assert "torn" in res.output

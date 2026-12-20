@@ -153,9 +153,9 @@ class UnfollowRunner:
             imported = freezes == 0 and self.store.meta("imported") == "1"
             if freezes != 1 and not imported:
                 raise RunError("Expected exactly one freeze record in journal.jsonl; the list is not approved.")
-            text = path.read_text(encoding="utf-8")
-            if self.store.meta("frozen_sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
+            if self.store.meta("frozen_sha256") != self.store.digest():  # raw bytes, as freeze and import hash them
                 raise RunError("targets.csv digest does not match the frozen journal entry.")
+            text = path.read_text(encoding="utf-8")
             recorded = self.store.meta("mode")
             if recorded is not None and recorded != Mode.UNFOLLOW.value:
                 raise RunError(f"This run is recorded as {recorded}; it is not an unfollow run.")
@@ -176,18 +176,9 @@ class UnfollowRunner:
         return state
 
     def _next_open(self) -> dict | None:
-        """The first target in seq order with no recorded unfollow, by primary-key lookups."""
-        s_ = self.store
-        seq = s_.meta_int("next_block", 1)
-        total = s_.max_seq()
-        while 0 < seq <= total:
-            if s_.target(seq) is not None and s_.state(seq)["block_status"] is None:
-                return s_.target(seq)
-            seq += 1
-            s_.db.execute("BEGIN IMMEDIATE")
-            s_.set_meta("next_block", seq)
-            s_.db.execute("COMMIT")
-        return None
+        """The first target in seq order with no recorded unfollow, by one indexed lookup."""
+        seq = self.store.next_open_seq("unfollow")
+        return self.store.target(seq) if seq is not None else None
 
     def attempts_today(self) -> int:
         """DELETE attempts journaled on the current UTC day: recorded unfollows (OK or FAIL) plus
