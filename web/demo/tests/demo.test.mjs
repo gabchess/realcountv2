@@ -99,7 +99,7 @@ test("demo Tech Stack names every README Tech Stack item", () => {
   const section = readme.split("## Tech Stack")[1].split("## License")[0];
   const html = text("../realcount/index.html");
   const stack = html.split('aria-labelledby="h-stack"')[1].split("</section>")[0];
-  const names = ["Python 3.11+", "Typer", "Relate", "Cypher", "Relate MCP", "Codex", "SQLite", "Streamlit",
+  const names = ["Python 3.11+", "Typer", "Neo4j", "Relate", "Cypher", "Relate MCP", "Codex", "SQLite", "Streamlit",
     "X API v2", "http.client", "HTML", "CSS", "JavaScript ES modules", "Canvas", "pytest", "Node.js test runner",
     "GitHub Actions", "gitleaks", "Vercel"];
   assert.equal(section.split("\n").filter((l) => l.startsWith("- ")).length, 12);

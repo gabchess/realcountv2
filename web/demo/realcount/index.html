@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>RealCount demo · X follower audit</title>
-<meta name="description" content="Interactive RealCount demo on aggregate and synthetic data. Score your own follower file in the browser.">
+<meta name="description" content="Interactive RealCount demo on aggregate and synthetic data. Explore the follower graph ledger or score your own file in the browser.">
 <link rel="icon" href="/realcount/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/realcount/css/tokens.css">
 <link rel="stylesheet" href="/realcount/css/app.css">
@@ -30,6 +30,12 @@
     <span class="count-lab">not flagged</span>
     <span class="sr-only" id="count-status" role="status" aria-live="polite"></span>
   </div>
+  <div class="census-bar">
+    <div class="seg" role="group" aria-label="Census preview mode">
+      <button type="button" id="btn-before" aria-pressed="true">Before audit</button>
+      <button type="button" id="btn-clean" aria-pressed="false">Clean census preview</button>
+    </div>
+  </div>
   <figure class="units-fig">
     <div class="units-box"><canvas id="units" role="img" aria-label="5,235 followers: 2,216 not flagged, 2,426 inactive 60+ days only, 593 likely bots"></canvas></div>
     <figcaption>
@@ -38,9 +44,32 @@
         <li><i class="sw tone-inactive"></i>Inactive 60+ days only <b class="num" data-bind="inactiveOnly">2,426</b> <span class="muted num" data-bind="inactiveOnlyPct">46.3%</span></li>
         <li><i class="sw tone-bot"></i>Likely bot <b class="num" data-bind="bot">593</b> <span class="muted num" data-bind="botPct">11.3%</span></li>
       </ul>
-      <p class="note">One tick per follower. Scores are heuristics.</p>
+      <p class="note" id="units-note">One tick per follower. Scores are heuristics.</p>
     </figcaption>
   </figure>
+</section>
+
+<section class="panel graph-panel" id="graph-ledger" aria-labelledby="h-graph">
+  <div class="graph-head">
+    <h2 id="h-graph">Graph topology &amp; shared-feature evidence</h2>
+    <span class="dataset-badge" id="graph-badge">Synthetic demo · 2,000 accounts · 1,185 :LOOKS_LIKE edges</span>
+  </div>
+  <div class="lens-bar" id="graph-lens-bar" role="group" aria-label="Cypher query lenses"></div>
+  <div class="graph-stage">
+    <svg class="graph-svg" id="graph-svg" viewBox="0 0 880 420" role="img" aria-label="Synthetic follower graph showing look-alike rings, protected accounts, dormant accounts, healthy accounts, and shared features"></svg>
+    <ul class="graph-legend" aria-label="Graph legend">
+      <li><i class="mk mk-me"></i>Me (synthetic owner)</li>
+      <li><i class="mk mk-healthy"></i>Healthy</li>
+      <li><i class="mk mk-dormant"></i>Dormant</li>
+      <li><i class="mk mk-shield"></i>Protected</li>
+      <li><i class="mk mk-ring"></i>Look-alike ring</li>
+      <li><i class="mk mk-feat"></i>Shared feature</li>
+    </ul>
+  </div>
+  <div class="cypher-drawer" aria-label="Active Cypher query and node evidence">
+    <pre class="cypher-code" id="cypher-code"></pre>
+    <div class="evidence-card" id="evidence-card" aria-live="polite"></div>
+  </div>
 </section>
 
 <section class="panel" aria-labelledby="h-rules">
@@ -72,9 +101,9 @@
   <h2 id="h-method">How it works</h2>
   <ol class="steps">
     <li><b>Read</b><span>X API v2, read-only. Profile, counts and the most recent post id.</span></li>
-    <li><b>Score</b><span>Python heuristics in realcount.signals.</span></li>
+    <li><b>Score</b><span>Python heuristics in realcount.signals plus graph rings in realcount.graphstore.</span></li>
     <li><b>Approval gate</b><span>I review the list and freeze it. Mutual, verified and protected accounts never qualify.</span></li>
-    <li><b>Approved removal</b><span>Paced, 30 to 40 s between accounts, only from my frozen list. Any 429, 403 or 401 stops the run.</span></li>
+    <li><b>Approved removal</b><span>Paced, only from my frozen list. Any 429, 403 or 401 stops the run.</span></li>
     <li><b>Journal</b><span>JSONL, one line per write. A STOP file halts it at once.</span></li>
     <li><b>Clean census</b><span>Followers not flagged, plus the flagged ones I kept.</span></li>
   </ol>
@@ -142,12 +171,12 @@
   <dl class="stack-list">
     <div><dt>Language</dt><dd>Python 3.11+</dd></div>
     <div><dt>CLI</dt><dd>Typer 0.29</dd></div>
-    <div><dt>Graph store (synthetic demo)</dt><dd>Relate 1.4 with Cypher queries</dd></div>
+    <div><dt>Graph store</dt><dd>Neo4j 5.26 + Graph Data Science 2.13.4 via realcount/graphstore/ (optional .[neo4j] extra), with embedded Relate 1.4 and Cypher queries as the zero-setup synthetic demo default</dd></div>
     <div><dt>Agent access</dt><dd>Relate MCP server over stdio, read-only, with the Codex config in codex-mcp.example.toml</dd></div>
     <div><dt>Spend ledger</dt><dd>SQLite (Python sqlite3)</dd></div>
     <div><dt>Local dashboard</dt><dd>Streamlit 1.67 (optional)</dd></div>
     <div><dt>X data</dt><dd>X API v2 over Python's http.client</dd></div>
-    <div><dt>Web demo</dt><dd>HTML, CSS and JavaScript ES modules with Canvas, no framework</dd></div>
+    <div><dt>Web demo</dt><dd>HTML, CSS and JavaScript ES modules with Canvas and SVG, no framework</dd></div>
     <div><dt>Testing</dt><dd>pytest 9 and the Node.js test runner</dd></div>
     <div><dt>CI</dt><dd>GitHub Actions</dd></div>
     <div><dt>Secret scan</dt><dd>gitleaks in GitHub Actions</dd></div>

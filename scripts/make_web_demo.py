@@ -107,7 +107,7 @@ def outputs() -> dict[Path, str]:
 
 
 PUBLIC_WITH_OWNER = ("snapshot.json", "following-snapshot.json")
-PUBLIC_MASKED = ("run.json", "following-run.json")
+PUBLIC_MASKED = ("run.json", "following-run.json", "graph.json")
 
 
 def check_public(data: Path) -> tuple[list[str], list[str]]:

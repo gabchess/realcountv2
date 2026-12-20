@@ -67,7 +67,7 @@ def test_check_fails_when_a_run_file_was_edited_by_hand(demo_repo, name, leak):
     assert "Traceback" not in result.stderr
 
 
-@pytest.mark.parametrize("name", ["snapshot.json", "run.json", "following-run.json"])
+@pytest.mark.parametrize("name", ["snapshot.json", "run.json", "following-run.json", "graph.json"])
 def test_check_names_a_missing_file(demo_repo, name):
     (data_dir(demo_repo) / name).unlink()
 
@@ -77,7 +77,7 @@ def test_check_names_a_missing_file(demo_repo, name):
     assert "Traceback" not in result.stderr
 
 
-@pytest.mark.parametrize("name", ["run.json", "following-run.json"])
+@pytest.mark.parametrize("name", ["run.json", "following-run.json", "graph.json"])
 def test_check_names_a_malformed_file(demo_repo, name):
     (data_dir(demo_repo) / name).write_text("{not json")
 
@@ -94,4 +94,17 @@ def test_check_names_a_snapshot_without_an_owner_handle(demo_repo, payload):
     result = check(demo_repo)
     assert result.returncode == 1
     assert "cannot check: snapshot.json" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("leak", LEAKS)
+def test_check_fails_when_graph_json_was_edited_by_hand(demo_repo, leak):
+    path = data_dir(demo_repo) / "graph.json"
+    graph = json.loads(path.read_text())
+    graph["nodes"][0].update(leak)
+    path.write_text(json.dumps(graph))
+
+    result = check(demo_repo)
+    assert result.returncode == 1
+    assert "leak check failed: graph.json" in result.stderr
     assert "Traceback" not in result.stderr

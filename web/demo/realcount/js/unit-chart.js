@@ -17,7 +17,7 @@ export function columnsFor(width, total) {
   return Math.min(cols, Math.max(20, total));
 }
 
-export function draw(canvas, classes, { lit = 1 } = {}) {
+export function draw(canvas, classes, { lit = 1, cleanPreview = false } = {}) {
   const css = getComputedStyle(canvas);
   const color = Object.fromEntries(Object.entries(TONE).map(([k, v]) => [k, css.getPropertyValue(v).trim()]));
   const unlit = css.getPropertyValue("--data-unlit").trim();
@@ -35,7 +35,8 @@ export function draw(canvas, classes, { lit = 1 } = {}) {
   ctx.scale(dpr, dpr);
   const limit = Math.round(total * lit);
   layout(classes, cols).forEach((c, i) => {
-    ctx.fillStyle = i < limit ? color[c.key] : unlit;
+    const faded = cleanPreview && c.key !== "notFlagged";
+    ctx.fillStyle = i < limit && !faded ? color[c.key] : unlit;
     ctx.fillRect(c.col * cell + cell * 0.3, c.row * (tickH + 3), Math.max(1.5, cell * 0.4), tickH);
   });
 }
