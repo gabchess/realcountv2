@@ -21,6 +21,11 @@ from .run_store import JOURNAL, STOP, TARGETS, JournalError, RunStore, read_jour
 from .runner import RunError
 
 
+def _snapshot(folder: Path) -> dict[str, str | None]:
+    """Digest of each run artifact, or None when it is absent, so a new STOP file is noticed too."""
+    return {name: _sha(folder / name) if (folder / name).exists() else None for name in (TARGETS, JOURNAL, STOP)}
+
+
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -49,14 +54,14 @@ def import_journal(source: Path | str, dest: Path | str, mode: Mode | str = Mode
         lines = read_journal_lines(source_journal)
     except JournalError as exc:
         raise RunError(str(exc)) from None
-    before = {name: _sha(source / name) for name in (TARGETS, JOURNAL, STOP) if (source / name).exists()}
+    before = _snapshot(source)
     _check_approval(lines, before[TARGETS])
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{dest.name}.import-", dir=dest.parent))
     try:
         stats = _fill(source, staging, mode)
-        after = {name: _sha(source / name) for name in before}
+        after = _snapshot(source)
         if before != after:
             raise RunError("The source run folder changed while it was being read. Nothing was imported.")
         if dest.exists():

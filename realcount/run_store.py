@@ -282,9 +282,15 @@ class RunStore:
 
     def _load_targets(self) -> None:
         rows = []
-        for t in self.targets():
-            guards = {k: v for k, v in t.items() if k not in TARGET_FIELDS}
-            rows.append((int(t["seq"]), t.get("id", ""), t.get("username", ""), json.dumps(guards, sort_keys=True)))
+        try:
+            loaded = self.targets()
+            for t in loaded:
+                guards = {k: v for k, v in t.items() if k not in TARGET_FIELDS}
+                rows.append((int(t["seq"]), t.get("id", ""), t.get("username", ""),
+                             json.dumps(guards, sort_keys=True)))
+        except (ValueError, csv.Error, KeyError, TypeError):
+            # An unreadable list loads as empty; the frozen-list check then stops the run.
+            rows = []
         self.db.executemany("INSERT INTO targets VALUES (?,?,?,?)", rows)
         self.db.executemany("INSERT INTO target_state (seq) VALUES (?)", [(r[0],) for r in rows])
         self.set_meta("targets", len(rows))

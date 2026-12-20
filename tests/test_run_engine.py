@@ -789,3 +789,33 @@ def test_cached_targets_follow_the_validated_csv_after_a_temporary_change(tmp_pa
     csv_path.write_bytes(approved)
     step = Runner(r.dir).next()
     assert (step.action, step.id) == ("block", "900000")
+
+
+def test_unreadable_changed_list_still_stops_and_can_be_stopped(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    (r.dir / "targets.csv").write_bytes(b"seq,id,username\n\xff\xfe\n")
+    assert Runner(r.dir).next().action == "STOP"
+
+
+def test_changed_unloadable_list_does_not_block_the_kill_switch(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    (r.dir / "targets.csv").write_bytes(b"\xff\xfe\x00")
+    Runner(r.dir).stop("by hand")
+    assert (r.dir / "STOP").exists()
+
+
+def test_import_detects_a_stop_file_created_during_the_copy(tmp_path, monkeypatch):
+    src = legacy(tmp_path)
+    dest = tmp_path / "copy"
+    import realcount.import_run as mod
+    real = mod._fill
+
+    def fill_then_stop(source, staging, mode):
+        result = real(source, staging, mode)
+        (src / "STOP").write_text("operator stop\n")
+        return result
+
+    monkeypatch.setattr(mod, "_fill", fill_then_stop)
+    with pytest.raises(RunError, match="changed"):
+        import_journal(src, dest, "block_only")
+    assert not dest.exists()
