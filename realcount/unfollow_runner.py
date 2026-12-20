@@ -156,8 +156,9 @@ class UnfollowRunner:
             text = path.read_text(encoding="utf-8")
             if self.store.meta("frozen_sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
                 raise RunError("targets.csv digest does not match the frozen journal entry.")
-            if imported and self.store.mode is not Mode.UNFOLLOW:
-                raise RunError("This run was imported in another mode; it is not an unfollow run.")
+            recorded = self.store.meta("mode")
+            if recorded is not None and recorded != Mode.UNFOLLOW.value:
+                raise RunError(f"This run is recorded as {recorded}; it is not an unfollow run.")
             return list(csv.DictReader(io.StringIO(text)))
 
     def journal(self) -> list[dict]:
@@ -291,8 +292,7 @@ class UnfollowRunner:
                     removed.append(name)
         if not removed:
             return []
-        if self._path(".run.lock").exists():
-            self._path(".run.lock").unlink()
+        # The lock file stays: unlinking it would let two processes lock different inodes of the same path.
         return [n for n in removed if n in (TARGETS, JOURNAL, STOP)]
 
 

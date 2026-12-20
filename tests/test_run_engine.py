@@ -569,7 +569,7 @@ def test_runner_purge_removes_derived_state_and_lock(tmp_path):
     r.record("1", "block", True, "ok")
     clock.now += 31 * 86400
     assert r.purge() == ["targets.csv", "journal.jsonl"]
-    assert leftovers(r.dir) == []
+    assert leftovers(r.dir) == [".run.lock"]
 
 
 def test_unfollow_purge_removes_derived_state_and_lock(tmp_path):
@@ -578,7 +578,7 @@ def test_unfollow_purge_removes_derived_state_and_lock(tmp_path):
     u.record("1", True, "unfollowed", status_code=200)
     u.stats()
     assert u.purge() == ["targets.csv", "journal.jsonl"]
-    assert leftovers(u.dir) == []
+    assert leftovers(u.dir) == [".run.lock"]
 
 
 def legacy_unfollow(tmp_path):
@@ -679,3 +679,30 @@ def test_failed_import_leaves_no_destination(tmp_path, monkeypatch):
     with pytest.raises(RunError, match="changed"):
         import_journal(src, dest, "block_only")
     assert not dest.exists()
+
+# --- review round 3 ---
+
+def test_purge_keeps_the_lock_file_so_the_lock_inode_never_changes(tmp_path):
+    clock = Clock()
+    r = Runner(tmp_path / "run", clock=clock, mode="block_only")
+    r.freeze(rows(1), 1)
+    r.record("1", "block", True, "ok")
+    clock.now += 31 * 86400
+    r.purge()
+    assert (r.dir / ".run.lock").exists() and not (r.dir / "state.sqlite").exists()
+    u = UnfollowRunner(tmp_path / "u", pace_s=0.0, clock=lambda: "2026-01-01T00:00:00+00:00")
+    u.freeze([{"id": "100001", "username": "a"}], 1)
+    u.purge()
+    assert (u.dir / ".run.lock").exists() and not (u.dir / "state.sqlite").exists()
+
+
+def test_unfollow_runner_rejects_a_follower_removal_run(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    r.record("1", "block", True, "ok")
+    with pytest.raises(RunError, match="not an unfollow run"):
+        UnfollowRunner(r.dir).next()
+    src = legacy_soft(tmp_path, [(1, "block", "OK")])
+    dest = tmp_path / "copy-soft"
+    import_journal(src, dest, "soft_block")
+    with pytest.raises(RunError, match="not an unfollow run"):
+        UnfollowRunner(dest).next()

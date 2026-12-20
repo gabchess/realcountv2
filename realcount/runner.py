@@ -137,6 +137,10 @@ class Runner:
             return s.meta("frozen_sha256") == s.digest()
         return freezes == 1 and s.meta("frozen_sha256") == s.digest()
 
+    def _refuse_unfollow(self) -> None:
+        if self.store.mode is Mode.UNFOLLOW:
+            raise RunError("This is an unfollow run. Use pipeline following next|record|stats instead.")
+
     def _plan(self) -> Step:
         """The next write from stored state, ignoring STOP."""
         if self.store.mode is Mode.UNFOLLOW:
@@ -288,6 +292,7 @@ class Runner:
 
     def stats(self) -> dict:
         with self.store.locked():
+            self._refuse_unfollow()
             s = self.store
             total = s.target_count() if self._path(TARGETS).exists() else 0
             blocked = s.meta_int("block_ok")
@@ -309,6 +314,7 @@ class Runner:
         where a blocked account that stays blocked is the finished state."""
         removed = []
         with self.store.locked():
+            self._refuse_unfollow()
             entries = self.store.journal()
             if not entries:
                 return []
@@ -331,8 +337,7 @@ class Runner:
                     removed.append(name)
         if not removed:
             return []
-        if self._path(".run.lock").exists():
-            self._path(".run.lock").unlink()
+        # The lock file stays: unlinking it would let two processes lock different inodes of the same path.
         return [n for n in removed if n in (TARGETS, JOURNAL, STOP)]
 
 
