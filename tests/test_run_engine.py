@@ -757,3 +757,24 @@ def test_failed_import_does_not_delete_another_imports_files(tmp_path, monkeypat
     with pytest.raises(RunError):
         import_journal(src, dest, "block_only")
     assert (dest / "targets.csv").read_text() == "other import"
+
+
+# --- review round 5 ---
+
+def test_reimport_refuses_an_imported_run_whose_list_changed(tmp_path):
+    src = legacy(tmp_path)
+    first = tmp_path / "copy1"
+    import_journal(src, first, "block_only")
+    with open(first / "targets.csv", "a") as handle:
+        handle.write("4,800004,d\n")
+    second = tmp_path / "copy2"
+    with pytest.raises(RunError, match="digest"):
+        import_journal(first, second, "block_only")
+    assert not second.exists()
+
+
+def test_import_leaves_no_staging_folder_behind(tmp_path):
+    src = legacy(tmp_path)
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "block_only")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["copy", "legacy"]
