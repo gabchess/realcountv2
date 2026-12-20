@@ -22,29 +22,76 @@ def run_check(script: Path) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(script), "--check"], capture_output=True, text=True)
 
 
-def test_committed_demo_data_passes_the_leak_check():
-    assert load_script().check_public(DATA) == []
-    result = run_check(ROOT / "scripts" / "make_web_demo.py")
-    assert result.returncode == 0, result.stderr
-
-
-@pytest.mark.parametrize("leak", [{"handle_masked": "@riverstone"}, {"id": "1234567890123"},
-                                  {"note": "/Users/someone/runs/r1"}])
-def test_check_fails_when_run_json_was_edited_by_hand(tmp_path, leak):
+@pytest.fixture
+def demo_repo(tmp_path):
+    """A copy of the script, the package and the committed demo data, so tests can edit the data."""
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "make_web_demo.py", repo / "scripts" / "make_web_demo.py")
     shutil.copytree(ROOT / "realcount", repo / "realcount", ignore=shutil.ignore_patterns("__pycache__"))
-    data = repo / "web" / "demo" / "realcount" / "data"
-    shutil.copytree(DATA, data)
+    shutil.copytree(DATA, repo / "web" / "demo" / "realcount" / "data")
     (repo / "tests" / "fixtures").mkdir(parents=True)
     shutil.copy(ROOT / "tests" / "fixtures" / "scoring-parity.json", repo / "tests" / "fixtures")
-
     assert run_check(repo / "scripts" / "make_web_demo.py").returncode == 0
-    run = json.loads((data / "run.json").read_text())
-    run["recent"][0].update(leak)
-    (data / "run.json").write_text(json.dumps(run))
+    return repo
 
-    result = run_check(repo / "scripts" / "make_web_demo.py")
+
+def check(repo: Path) -> subprocess.CompletedProcess:
+    return run_check(repo / "scripts" / "make_web_demo.py")
+
+
+def data_dir(repo: Path) -> Path:
+    return repo / "web" / "demo" / "realcount" / "data"
+
+
+def test_committed_demo_data_passes_the_leak_check():
+    assert load_script().check_public(DATA) == ([], [])
+    result = run_check(ROOT / "scripts" / "make_web_demo.py")
+    assert result.returncode == 0, result.stderr
+
+
+LEAKS = [{"handle_masked": "@riverstone"}, {"id": "1234567890123"}, {"note": "/Users/someone/runs/r1"}]
+
+
+@pytest.mark.parametrize("name", ["run.json", "following-run.json"])
+@pytest.mark.parametrize("leak", LEAKS)
+def test_check_fails_when_a_run_file_was_edited_by_hand(demo_repo, name, leak):
+    path = data_dir(demo_repo) / name
+    run = json.loads(path.read_text())
+    run["recent"][0].update(leak)
+    path.write_text(json.dumps(run))
+
+    result = check(demo_repo)
     assert result.returncode == 1
-    assert "run.json" in result.stderr
+    assert "leak check failed: " + name in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("name", ["snapshot.json", "run.json", "following-run.json"])
+def test_check_names_a_missing_file(demo_repo, name):
+    (data_dir(demo_repo) / name).unlink()
+
+    result = check(demo_repo)
+    assert result.returncode == 1
+    assert "cannot check: " + name in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("name", ["run.json", "following-run.json"])
+def test_check_names_a_malformed_file(demo_repo, name):
+    (data_dir(demo_repo) / name).write_text("{not json")
+
+    result = check(demo_repo)
+    assert result.returncode == 1
+    assert "cannot check: " + name in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("payload", ["[]", '{"followers": 1}'])
+def test_check_names_a_snapshot_without_an_owner_handle(demo_repo, payload):
+    (data_dir(demo_repo) / "snapshot.json").write_text(payload)
+
+    result = check(demo_repo)
+    assert result.returncode == 1
+    assert "cannot check: snapshot.json" in result.stderr
+    assert "Traceback" not in result.stderr

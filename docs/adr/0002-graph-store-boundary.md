@@ -1,6 +1,6 @@
 # The graph lives in Relate 1.4 behind one storage module
 
-RealCount stores its graph in Relate 1.4 (relate-db 1.4.0) and queries it in Cypher. Only realcount/graph.py imports the Relate engine, so the rest of the package reaches the graph through that module.
+RealCount stores its graph in Relate 1.4 (relate-db 1.4.0) and queries it in Cypher. Only realcount/graph.py opens the Relate database and runs Cypher, so the rest of the package reaches the graph through that module. realcount/values.py imports only Relate's value types (Duration, Point, Temporal, Vector).
 
 ## Why
 
@@ -14,5 +14,5 @@ The cost: graph queries depend on one engine's Cypher dialect until another engi
 ## Evidence
 
 - pyproject.toml pins relate-db 1.4.0.
-- realcount/graph.py is the only module that imports relate, and it describes itself as the Relate storage boundary.
+- realcount/graph.py is the only module that opens the Relate database and runs Cypher, and it describes itself as the Relate storage boundary. realcount/values.py imports only Relate's value types.
 - The bundled synthetic store holds 1,185 LOOKS_LIKE edges and 3 rings of 40, 25 and 15 accounts.

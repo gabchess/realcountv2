@@ -110,24 +110,33 @@ PUBLIC_WITH_OWNER = ("snapshot.json", "following-snapshot.json")
 PUBLIC_MASKED = ("run.json", "following-run.json")
 
 
-def check_public(data: Path) -> list[str]:
-    """Names of the committed demo JSON files that fail the public leak check."""
-    leaks = []
+def check_public(data: Path) -> tuple[list[str], list[str]]:
+    """Names of the committed demo JSON files that fail the public leak check, as (leaks, unreadable).
+
+    A file counts as unreadable when it is missing, is not valid JSON, or lacks the owner handle.
+    """
+    leaks, unreadable = [], []
     for name in PUBLIC_WITH_OWNER + PUBLIC_MASKED:
-        payload = json.loads((data / name).read_text())
         try:
+            payload = json.loads((data / name).read_text())
             export.assert_public(payload, payload["owner_handle"] if name in PUBLIC_WITH_OWNER else None)
         except export.LeakError:
             leaks.append(name)
-    return leaks
+        except (OSError, ValueError, KeyError, TypeError):
+            unreadable.append(name)
+    return leaks, unreadable
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    if leaks := check_public(DATA):
+    leaks, unreadable = check_public(DATA)
+    if unreadable:
+        print("cannot check: " + ", ".join(unreadable) + " (missing, not valid JSON, or no owner handle)", file=sys.stderr)
+    if leaks:
         print("leak check failed: " + ", ".join(leaks), file=sys.stderr)
+    if leaks or unreadable:
         return 1
     stale = []
     for path, text in outputs().items():

@@ -23,4 +23,4 @@
 - **Synthetic store.** The bundled demo graph of 2,000 fictional followers, generated from a fixed seed.
 - **Public JSON.** Any JSON file the demo publishes. It must pass the leak check, which refuses unmasked handles, account ids and local paths.
 - **Leak check.** The check that a public JSON file carries no unmasked handle, account id or local path.
-- **Zero-build demo.** The static demo at /realcount/, written in plain HTML, CSS and ES modules, with no framework and no build step.
+- **Zero-build demo.** The static demo, written in plain HTML, CSS and ES modules, with no framework and no build step.
