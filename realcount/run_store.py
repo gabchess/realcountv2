@@ -81,8 +81,18 @@ class RunLock(OwnerFiles):
         self.check()
         with self.lock.open("a+b") as handle:
             os.chmod(self.lock, 0o600)
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            if os.name == "nt":
+                import msvcrt
+                import time
+                while True:
+                    try:
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        time.sleep(0.05)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX)
             self.check()
             yield
 

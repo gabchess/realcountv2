@@ -882,3 +882,11 @@ def test_import_refuses_noncontiguous_sequence_numbers(tmp_path):
     with pytest.raises(RunError, match="sequence"):
         import_journal(src, dest, "block_only")
     assert not dest.exists()
+
+
+def test_import_accepts_reordered_or_padded_sequence_numbers(tmp_path):
+    src = legacy(tmp_path)
+    (src / "targets.csv").write_text("seq,id,username,reason\n03,800003,c,x\n1,800001,a,x\n 2,800002,b,x\n")
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "block_only")
+    assert Runner(dest).next().action == "block"

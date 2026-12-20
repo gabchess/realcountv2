@@ -27,15 +27,19 @@ def _snapshot(folder: Path) -> dict[str, str | None]:
 
 
 def _check_sequences(targets: Path) -> None:
-    """The planners walk seq 1..N, so an imported list must be numbered 1, 2, 3, ... in order."""
+    """The planners look targets up by integer seq 1..N, so an imported list must use each of 1..N once."""
     import csv
     try:
         with open(targets, newline="", encoding="utf-8") as handle:
             seqs = [row.get("seq", "") for row in csv.DictReader(handle)]
     except (UnicodeDecodeError, csv.Error):
         return  # unreadable lists are refused after staging
-    if seqs != [str(i) for i in range(1, len(seqs) + 1)]:
-        raise RunError("The source targets.csv sequence numbers are not 1..N in order. Nothing was imported.")
+    try:
+        numbers = sorted(int(str(q).strip()) for q in seqs)
+    except ValueError:
+        numbers = None
+    if numbers != list(range(1, len(seqs) + 1)):
+        raise RunError("The source targets.csv sequence numbers are not exactly 1..N. Nothing was imported.")
 
 
 def _sha(path: Path) -> str:
