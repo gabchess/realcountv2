@@ -77,3 +77,14 @@ test("graph.json loads independently in main.js so Followers demo never blanks",
   assert.ok(!mainLoad.includes("graph.json"), mainLoad);
   assert.match(src, /load\("graph\.json"\)\.catch\(/);
 });
+
+test("every named import in main.js exists on its target ES module", async () => {
+  const src = text("../realcount/js/main.js");
+  for (const [, names, mod] of src.matchAll(/^import\s+\{([^}]+)\}\s+from\s+"(\.\/[^"]+)";/gm)) {
+    const target = await import(new URL("../realcount/js/" + mod.slice(2), import.meta.url));
+    for (const raw of names.split(",")) {
+      const sym = raw.trim().split(/\s+as\s+/)[0].trim();
+      assert.ok(sym in target, `${mod} missing export ${sym}`);
+    }
+  }
+});
