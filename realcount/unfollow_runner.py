@@ -47,8 +47,8 @@ def _now() -> str:
 
 def _write_private(path: Path, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    with os.fdopen(fd, "wb") as handle:  # binary: no newline translation on Windows
+        handle.write(text.encode("utf-8"))
     os.chmod(path, 0o600)
 
 
@@ -153,9 +153,13 @@ class UnfollowRunner:
             imported = freezes == 0 and self.store.meta("imported") == "1"
             if freezes != 1 and not imported:
                 raise RunError("Expected exactly one freeze record in journal.jsonl; the list is not approved.")
-            if self.store.meta("frozen_sha256") != self.store.digest():  # raw bytes, as freeze and import hash them
+            text = path.read_bytes().decode("utf-8")
+            # Raw bytes, as freeze and import hash them; or the LF text an older Windows freeze hashed
+            # before text mode wrote the file with CRLF line endings.
+            accepted = {hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                        hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()}
+            if self.store.meta("frozen_sha256") not in accepted:
                 raise RunError("targets.csv digest does not match the frozen journal entry.")
-            text = path.read_text(encoding="utf-8")
             recorded = self.store.meta("mode")
             if recorded is not None and recorded != Mode.UNFOLLOW.value:
                 raise RunError(f"This run is recorded as {recorded}; it is not an unfollow run.")

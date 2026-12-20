@@ -3,6 +3,7 @@
 Synthetic data only, in pytest temp folders. Nothing here calls X.
 """
 from datetime import datetime, timezone
+import hashlib
 import json
 import multiprocessing
 import os
@@ -1040,3 +1041,34 @@ def test_cli_reports_a_torn_journal_cleanly(tmp_path, argv):
     assert "Traceback" not in res.output and res.output.strip()
     if argv[-1] != "freeze":  # freeze refuses the existing run before it reads the journal
         assert "torn" in res.output
+
+
+# --- Reviewer round 2 ---
+
+def frozen_unfollow(tmp_path):
+    u = UnfollowRunner(tmp_path / "u", pace_s=0.0)
+    u.freeze([{"id": "100001", "username": "a"}, {"id": "100002", "username": "b"}], 2)
+    return u
+
+
+def test_unfollow_freeze_writes_the_exact_bytes_it_hashed(tmp_path):
+    u = frozen_unfollow(tmp_path)
+    raw = (u.dir / "targets.csv").read_bytes()
+    assert b"\r" not in raw
+    recorded = [e["sha256"] for e in u.journal() if e.get("action") == "freeze"]
+    assert recorded == [hashlib.sha256(raw).hexdigest()]
+
+
+def test_legacy_windows_crlf_unfollow_freeze_still_validates(tmp_path):
+    u = frozen_unfollow(tmp_path)
+    path = u.dir / "targets.csv"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))  # text-mode write on Windows
+    assert len(UnfollowRunner(u.dir, pace_s=0.0).targets()) == 2
+
+
+def test_legacy_windows_crlf_unfollow_freeze_rejects_a_content_change(tmp_path):
+    u = frozen_unfollow(tmp_path)
+    path = u.dir / "targets.csv"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n").replace(b",a\r\n", b",zz\r\n"))
+    with pytest.raises(RunError, match="digest"):
+        UnfollowRunner(u.dir, pace_s=0.0).targets()
