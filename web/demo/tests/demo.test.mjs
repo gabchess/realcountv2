@@ -89,9 +89,9 @@ test("sample run is synthetic, masked and in step with its list", () => {
 test("stopped message follows the run state", async () => {
   const { stoppedDetail } = await import("../realcount/js/selectors.js");
   assert.equal(stoppedDetail({ blocked_not_unblocked: 0, recent: [] }), "Every account on the list is finished.");
-  assert.equal(stoppedDetail({ blocked_not_unblocked: 1, recent: [] }), "1 account is still blocked and must be unblocked.");
-  assert.equal(stoppedDetail({ blocked_not_unblocked: 3, recent: [{ result: "check_needed" }] }), "3 accounts are still blocked and must be unblocked.");
-  assert.equal(stoppedDetail({ recent: [{ result: "check_needed" }] }), "Some accounts need a check: an unblock did not finish.");
+  assert.equal(stoppedDetail({ blocked_not_unblocked: 1, recent: [] }), "1 account did not finish cleanly and needs a manual check.");
+  assert.equal(stoppedDetail({ blocked_not_unblocked: 3, recent: [{ result: "check_needed" }] }), "3 accounts did not finish cleanly and need a manual check.");
+  assert.equal(stoppedDetail({ recent: [{ result: "check_needed" }] }), "Some accounts need a manual check before resuming.");
 });
 
 test("demo Tech Stack names every README Tech Stack item", () => {
