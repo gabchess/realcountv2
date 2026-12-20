@@ -27,6 +27,8 @@ SOURCES = {"Relate": "relate-export", "Neo4j": "neo4j-export"}
 # PageRank scales differ by engine. The pure-Python scores sum to 1 over all accounts.
 # GDS PageRank returns raw scores, so an account with no LOOKS_LIKE edge scores
 # 1 - damping = 0.15 at the default damping of 0.85. Compare ranks within one method only.
+# graph.json "community" comes from Leiden when GDS runs, and from label propagation offline.
+COMMUNITY_METHOD = {"python-offline": "label-propagation", "neo4j-gds": "leiden"}
 PAGERANK_SCALE = {"python-offline": "normalized, sums to 1", "neo4j-gds": "raw GDS score"}
 
 GROUPS = (
@@ -105,11 +107,16 @@ def public_aliases(snapshot: GraphSnapshot) -> dict[str, str]:
 
 
 def _short_origin(origin: str) -> str:
-    """Keep the first 8 hex digits of a sha256, which stays readable and passes assert_public."""
+    """Shorten a sha256 origin for the public file.
+
+    "#sha256:" avoids the "@" that assert_public reads as a handle, and the 8 hex digits are
+    split 4-4 by a hyphen so an all-digit prefix never forms the 8-digit run assert_public
+    refuses.
+    """
     marker = "@sha256:"
     if marker in origin:
         head, _, digest = origin.partition(marker)
-        return f"{head}#sha256:{digest[:8]}"
+        return f"{head}#sha256:{digest[:4]}-{digest[4:8]}"
     return origin
 
 
@@ -261,6 +268,7 @@ def build_graph_json(snapshot: GraphSnapshot, analysis: Analysis | None = None, 
         "engine": {"name": snapshot.engine, "version": snapshot.engine_version},
         "generated_from": generated_from or _short_origin(snapshot.origin),
         "analysis": {"method": analysis.method,
+                     "community_method": COMMUNITY_METHOD[analysis.method],
                      "graph": "LOOKS_LIKE look-alike links between followers",
                      "pagerank_scale": PAGERANK_SCALE[analysis.method]},
         "sample": {"accounts": len(chosen), "accounts_total": len(snapshot.accounts),

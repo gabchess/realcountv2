@@ -409,7 +409,9 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(p["schema"], "realcount.graph.v1")
         self.assertEqual(p["source"], "relate-export")
         self.assertEqual(p["engine"], {"name": "Relate", "version": "1.4.0"})
-        self.assertEqual(p["generated_from"], "data/realcount-demo.rl#sha256:50eb8d7f")
+        self.assertEqual(p["generated_from"], "data/realcount-demo.rl#sha256:50eb-8d7f")
+        self.assertEqual(p["analysis"]["community_method"], "label-propagation")
+
         self.assertEqual([g["id"] for g in p["groups"]],
                          ["engaged_core", "dormant_60", "likely_bot_ring", "protected_mutual"])
         for node in p["nodes"]:
@@ -426,6 +428,12 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(sum(e["kind"] == "LOOKS_LIKE" for e in p["edges"]), 1185)
         self.assertEqual(sorted(n["id"] for n in p["nodes"] if n["kind"] == "ring"),
                          ["ring-15", "ring-25", "ring-40"])
+
+    def test_all_digit_digest_prefix_still_exports(self):
+        snap = replace(self.snapshot, origin="data/realcount-demo.rl@sha256:" + "12345678" + "ab" * 28)
+        payload = export.build_graph_json(snap)
+        self.assertEqual(payload["generated_from"], "data/realcount-demo.rl#sha256:1234-5678")
+        assert_public(payload)
 
     def test_export_is_deterministic_and_public(self):
         again = export.build_graph_json(self.snapshot)

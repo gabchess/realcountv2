@@ -16,7 +16,7 @@ from pathlib import Path
 import sys
 
 from .analysis import analyze
-from .export import build_graph_json, write_graph_json
+from .export import COMMUNITY_METHOD, build_graph_json, write_graph_json
 from .protocol import GraphStoreError
 
 DEFAULT_DATABASE = Path("data/realcount-demo.rl")
@@ -47,7 +47,8 @@ def _summary(analysis) -> dict:
         "accounts": len(analysis.degree),
         "accounts_with_looks_like": len(linked),
         "linked_components": sorted(sizes.values(), reverse=True),
-        "leiden_communities_linked": len({analysis.community[n] for n in linked}),
+        "community_method": COMMUNITY_METHOD[analysis.method],
+        "communities_linked": len({analysis.community[n] for n in linked}),
         "louvain_communities_linked": len({analysis.louvain[n] for n in linked}),
     }
 
