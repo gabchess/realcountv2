@@ -616,3 +616,66 @@ def test_unfollow_run_without_freeze_or_import_is_still_refused(tmp_path):
     src = legacy_unfollow(tmp_path)
     with pytest.raises(RunError, match="freeze record"):
         UnfollowRunner(src).next()
+
+# --- review round 2: Bugbot and Codex findings on the first commit ---
+
+def test_soft_block_run_keeps_its_mode_when_reopened_with_block_only(tmp_path):
+    r = frozen(tmp_path, 2)
+    r.record("1", "block", True, "ok")
+    again = Runner(r.dir, mode="block_only")
+    assert again.mode is Mode.SOFT_BLOCK
+    assert (again.next().action, again.next().seq) == ("unblock", "1")
+
+
+def test_rate_limited_unblock_failures_do_not_use_the_retry_budget(tmp_path):
+    r = frozen(tmp_path, 2)
+    r.record("1", "block", True, "ok")
+    r.record("1", "unblock", False, R429_15M)
+    r.record("1", "unblock", False, SKIP)
+    r.record("1", "unblock", False, R429_24H)
+    assert r.record("1", "unblock", False, "timeout").action == "unblock"
+    assert r.record("1", "unblock", False, "timeout").action == "unblock"
+    assert not (r.dir / "STOP").exists()
+    third = r.record("1", "unblock", False, "timeout")
+    assert (r.dir / "STOP").exists() and third.action == "unblock"
+
+
+def test_retry_classification_survives_response_truncation(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    long_429 = "x" * 2001 + " 429 rate limit"
+    step = r.record("1", "block", False, long_429)
+    assert (step.action, step.seq) == ("block", "1")
+    r.store.rebuild()
+    assert Runner(r.dir).next().seq == "1"
+    with Runner(r.dir).store.locked() as _:
+        pass
+    st = Runner(r.dir)
+    with st.store.locked():
+        assert st.store.meta_int("consecutive_429") == 1
+
+
+def test_runner_refuses_an_unfollow_run(tmp_path):
+    u = UnfollowRunner(tmp_path / "u", pace_s=0.0)
+    u.freeze([{"id": "100001", "username": "a"}, {"id": "100002", "username": "b"}], 2)
+    u.record("1", True, "unfollowed", status_code=200)
+    with pytest.raises(RunError, match="unfollow"):
+        Runner(tmp_path / "u").next()
+    res = CliRunner().invoke(app, ["pipeline", "run", "next", str(tmp_path / "u")])
+    assert res.exit_code == 1 and "unfollow" in res.output
+
+
+def test_failed_import_leaves_no_destination(tmp_path, monkeypatch):
+    src = legacy(tmp_path)
+    dest = tmp_path / "copy"
+    import realcount.import_run as mod
+    real = mod._sha
+    calls = {"n": 0}
+
+    def changing(path):
+        calls["n"] += 1
+        return real(path) if calls["n"] <= 2 else "changed"
+
+    monkeypatch.setattr(mod, "_sha", changing)
+    with pytest.raises(RunError, match="changed"):
+        import_journal(src, dest, "block_only")
+    assert not dest.exists()

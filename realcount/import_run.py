@@ -36,7 +36,25 @@ def import_journal(source: Path | str, dest: Path | str, mode: Mode | str = Mode
         raise RunError(str(exc)) from None
     before = {name: _sha(source / name) for name in (TARGETS, JOURNAL, STOP) if (source / name).exists()}
 
+    existed = dest.exists()
     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        return _fill(source, dest, mode, before, source_journal, existed)
+    except BaseException:
+        _discard(dest, existed)
+        raise
+
+
+def _discard(dest: Path, existed: bool) -> None:
+    """Remove what a failed import wrote, so a retry is not refused as non-empty."""
+    for child in dest.iterdir():
+        if child.is_file():
+            child.unlink()
+    if not existed:
+        dest.rmdir()
+
+
+def _fill(source: Path, dest: Path, mode: Mode, before: dict, source_journal: Path, existed: bool) -> dict:
     os.chmod(dest, 0o700)
     for name in (TARGETS, JOURNAL, STOP):
         if (source / name).exists():

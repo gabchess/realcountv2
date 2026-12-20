@@ -74,6 +74,24 @@ class RunLock(OwnerFiles):
             raise
 
 
+def journal_response(response: str, limit: int) -> str:
+    """The stored response text. If truncation would cut off a rate-limit or same-cell-skip marker,
+    keep that marker at the end so a replay classifies the failure the same way as the live step."""
+    from .run_policy import is_same_cell_skip, RATE_LIMIT_MARKERS
+    text = str(response)
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    if is_rate_limited(head) or not is_rate_limited(text):
+        return head
+    low = text.lower()
+    if is_same_cell_skip(text):
+        marker = " skipped already returned a rate-limit error earlier in this cell"
+    else:
+        marker = " " + next(m for m in RATE_LIMIT_MARKERS if m in low)
+    return head[:limit - len(marker)] + marker
+
+
 def private_write(path: Path, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -177,7 +195,13 @@ class RunStore:
 
     @property
     def mode(self) -> Mode:
-        return Mode(self._meta("mode", self.default_mode.value))
+        """The recorded mode. A frozen run without a mode line predates modes and is soft_block."""
+        stored = self._meta("mode")
+        if stored:
+            return Mode(stored)
+        if self.meta_int("freeze_count"):
+            return Mode.SOFT_BLOCK
+        return self.default_mode
 
     # targets ----------------------------------------------------------------
     def target_count(self) -> int:
@@ -353,7 +377,8 @@ class RunStore:
             return
         before = st["followup_status"]
         self._move("unblock", before, status)
-        fails = st["unblock_fails"] + (status == "FAIL")
+        real_fail = status == "FAIL" and not is_rate_limited(str(e.get("response", "")))
+        fails = st["unblock_fails"] + real_fail
         self.db.execute("UPDATE target_state SET followup_status=?, unblock_fails=?, attempts=attempts+1, last_at=? "
                         "WHERE seq=?", (status, fails, e.get("at"), seq))
 

@@ -32,7 +32,7 @@ from typing import Callable, Iterable, Mapping
 
 from .run_policy import (EXIT_CODES, MAX_CONSECUTIVE_429, UNBLOCK_ATTEMPTS, Mode, Outcome, classify,
                          daily_cap_reset, retry_after_seconds)
-from .run_store import JOURNAL, STOP, TARGETS, RunStore, private_write
+from .run_store import JOURNAL, STOP, TARGETS, RunStore, journal_response, private_write
 
 FIELDS = ("seq", "id", "username")
 GUARD_FIELDS = ("mutual", "verified", "protected")
@@ -139,6 +139,8 @@ class Runner:
 
     def _plan(self) -> Step:
         """The next write from stored state, ignoring STOP."""
+        if self.store.mode is Mode.UNFOLLOW:
+            raise RunError("This is an unfollow run. Use pipeline following next|record instead.")
         if not self._frozen_ok():
             return Step("STOP", reason="the frozen list changed or was never frozen")
         s = self.store
@@ -233,7 +235,7 @@ class Runner:
         status = "OK" if ok else "FAIL"
         response = str(response)
         self.store.commit([{"at": self._now(), "seq": seq, "id": target["id"], "username": target["username"],
-                            "action": action, "status": status, "response": response[:RESPONSE_LIMIT]}])
+                            "action": action, "status": status, "response": journal_response(response, RESPONSE_LIMIT)}])
         outcome = Outcome.OK if ok else classify(response, ok=False, mode=self.store.mode)
 
         if not stopped and outcome is Outcome.HARD_STOP:
