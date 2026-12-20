@@ -844,3 +844,41 @@ def test_kill_switch_is_written_even_when_the_journal_is_torn(tmp_path):
     with pytest.raises(JournalError):
         u.stop("operator")
     assert (tmp_path / "u" / "STOP").exists()
+
+
+def _next_while_holding(run_dir, ready, release, out):
+    store = RunStore(run_dir)
+    with store.locked():
+        ready.set()
+        release.wait(20)
+    out.put(Runner(run_dir).next().action)
+
+
+def test_stop_waits_for_the_run_lock_before_writing_stop(tmp_path):
+    r = frozen(tmp_path, 2)
+    ctx = multiprocessing.get_context("spawn")
+    ready, release, out = ctx.Event(), ctx.Event(), ctx.Queue()
+    holder = ctx.Process(target=_hold, args=(str(r.dir), ready, release))
+    holder.start()
+    assert ready.wait(20)
+    stopper = ctx.Process(target=_stop_proc, args=(str(r.dir),))
+    stopper.start()
+    stopper.join(2)
+    assert stopper.is_alive() and not (r.dir / "STOP").exists()  # waits for the lock holder
+    release.set()
+    holder.join(20)
+    stopper.join(20)
+    assert (r.dir / "STOP").exists()
+
+
+def _stop_proc(run_dir):
+    Runner(run_dir).stop("operator")
+
+
+def test_import_refuses_noncontiguous_sequence_numbers(tmp_path):
+    src = legacy(tmp_path)
+    (src / "targets.csv").write_text("seq,id,username,reason\n2,800002,b,x\n3,800003,c,x\n")
+    dest = tmp_path / "copy"
+    with pytest.raises(RunError, match="sequence"):
+        import_journal(src, dest, "block_only")
+    assert not dest.exists()

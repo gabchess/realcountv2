@@ -64,14 +64,27 @@ class RunLock(OwnerFiles):
         self.money = self.directory / STATE
 
     @contextmanager
-    def locked(self):
+    def locked(self, blocking: bool = False):
         try:
-            with super().locked():
+            with (self._blocking_lock() if blocking else super().locked()):
                 yield
         except LiveError as exc:
             if "holds this owner's lock" in str(exc):
                 raise LiveError("lock held: another process is using this run folder") from None
             raise
+
+    @contextmanager
+    def _blocking_lock(self):
+        """Same checks as OwnerFiles.locked(), but waits for the holder instead of refusing."""
+        self.check()
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.check()
+        with self.lock.open("a+b") as handle:
+            os.chmod(self.lock, 0o600)
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            self.check()
+            yield
 
 
 def journal_response(response: str, limit: int) -> str:
@@ -142,6 +155,15 @@ class RunStore:
     # paths and locking ------------------------------------------------------
     def path(self, name: str) -> Path:
         return self.dir / name
+
+    @contextmanager
+    def lock_only(self):
+        """Hold the run lock without opening or replaying derived state. Reuses the lock if this store holds it."""
+        if self.depth:
+            yield
+            return
+        with self.lock.locked(blocking=True):
+            yield
 
     @contextmanager
     def locked(self):

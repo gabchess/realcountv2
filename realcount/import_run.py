@@ -26,6 +26,18 @@ def _snapshot(folder: Path) -> dict[str, str | None]:
     return {name: _sha(folder / name) if (folder / name).exists() else None for name in (TARGETS, JOURNAL, STOP)}
 
 
+def _check_sequences(targets: Path) -> None:
+    """The planners walk seq 1..N, so an imported list must be numbered 1, 2, 3, ... in order."""
+    import csv
+    try:
+        with open(targets, newline="", encoding="utf-8") as handle:
+            seqs = [row.get("seq", "") for row in csv.DictReader(handle)]
+    except (UnicodeDecodeError, csv.Error):
+        return  # unreadable lists are refused after staging
+    if seqs != [str(i) for i in range(1, len(seqs) + 1)]:
+        raise RunError("The source targets.csv sequence numbers are not 1..N in order. Nothing was imported.")
+
+
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -56,6 +68,7 @@ def import_journal(source: Path | str, dest: Path | str, mode: Mode | str = Mode
         raise RunError(str(exc)) from None
     before = _snapshot(source)
     _check_approval(lines, before[TARGETS])
+    _check_sequences(source / TARGETS)
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{dest.name}.import-", dir=dest.parent))

@@ -190,7 +190,8 @@ class Runner:
     def stop(self, reason: str) -> Step:
         """Pull the kill switch. STOP is written first, so it lands even if the journal cannot be replayed."""
         self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        private_write(self._path(STOP), f"{self._now()} {reason}\n")
+        with self.store.lock_only():
+            private_write(self._path(STOP), f"{self._now()} {reason}\n")
         with self.store.locked():
             self.store.commit([{"at": self._now(), "action": "stop", "reason": reason[:300]}])
         return Step("STOP", reason=reason)
