@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -553,6 +554,7 @@ class CliTests(unittest.TestCase):
         self.assertTrue(err.getvalue().startswith("error: "))
         self.assertNotIn("Traceback", err.getvalue())
 
+    @unittest.skipUnless(importlib.util.find_spec("neo4j"), "needs the neo4j extra")
     def test_driver_errors_are_clean_errors(self):
         import contextlib
         import io
