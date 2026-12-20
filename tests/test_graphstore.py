@@ -359,16 +359,16 @@ class GdsTests(unittest.TestCase):
             runner.run()
         self.assertIn("gds.graph.drop", driver.calls[-1][0])
 
-    def test_existing_projection_is_replaced(self):
-        def handler(query, params):
-            if "gds.graph.exists" in query:
-                return [{"exists": True}]
-            return gds_handler()(query, params)
-        driver, runner = self.run_gds(handler)
-        runner.project()
-        queries = [q for q, _ in driver.calls]
-        self.assertLess(next(i for i, q in enumerate(queries) if "drop" in q),
-                        next(i for i, q in enumerate(queries) if "project(" in q))
+    def test_each_run_uses_its_own_projection_name(self):
+        driver = FakeDriver(gds_handler())
+        store = Neo4jStore(driver=driver)
+        first, second = gds.GdsRunner(store), gds.GdsRunner(store)
+        self.assertNotEqual(first.graph_name, second.graph_name)
+        first.run()
+        names = {p["graph_name"] for q, p in driver.calls if "gds." in q}
+        self.assertEqual(names, {first.graph_name})
+        drops = [p["graph_name"] for q, p in driver.calls if "gds.graph.drop" in q]
+        self.assertEqual(drops, [first.graph_name])
 
 
 # ---------------------------------------------------------------- offline analysis

@@ -18,12 +18,13 @@ so compare PageRank ranks within one method, not scores across methods.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
 from .analysis import Analysis, renumber
 
-DEFAULT_GRAPH = "realcount_looks_like"
+GRAPH_PREFIX = "realcount_looks_like_"
 DEFAULT_SEED = 42
 
 PROJECT = """MATCH (source:Account)
@@ -31,7 +32,6 @@ OPTIONAL MATCH (source)-[r:LOOKS_LIKE]->(target:Account)
 RETURN gds.graph.project($graph_name, source, target, {},
                          {undirectedRelationshipTypes: ['*']}) AS projection"""
 DROP = "CALL gds.graph.drop($graph_name, false) YIELD graphName RETURN graphName"
-EXISTS = "CALL gds.graph.exists($graph_name) YIELD exists RETURN exists"
 
 WCC = """CALL gds.wcc.stream($graph_name) YIELD nodeId, componentId
 RETURN gds.util.asNode(nodeId).id AS id, componentId AS value"""
@@ -62,14 +62,13 @@ def _values(rows: list[dict[str, Any]]) -> dict[str, Any]:
 class GdsRunner:
     """Runs GDS over one Neo4jStore."""
 
-    def __init__(self, store: Any, graph_name: str = DEFAULT_GRAPH, seed: int = DEFAULT_SEED):
+    def __init__(self, store: Any, graph_name: str | None = None, seed: int = DEFAULT_SEED):
         self.store = store
-        self.graph_name = graph_name
+        # A name per run, so overlapping runs never drop each other's projection.
+        self.graph_name = graph_name or f"{GRAPH_PREFIX}{uuid.uuid4().hex}"
         self.seed = seed
 
     def project(self) -> Projection:
-        if self.store.read(EXISTS, graph_name=self.graph_name)[0]["exists"]:
-            self.drop()
         rows = self.store.write(PROJECT, graph_name=self.graph_name)
         info = rows[0]["projection"] if rows else {}
         return Projection(self.graph_name, int(info.get("nodeCount", 0)),
