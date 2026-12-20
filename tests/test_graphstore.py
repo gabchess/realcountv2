@@ -236,6 +236,15 @@ class Neo4jAdapterTests(unittest.TestCase):
         Neo4jStore(driver=driver).ingest(tiny_snapshot(), replace=False)
         self.assertFalse(any("DETACH DELETE" in q for q, _ in driver.calls))
 
+    def test_ingest_runs_clear_and_load_in_one_transaction(self):
+        driver = FakeDriver()
+        Neo4jStore(driver=driver).ingest(tiny_snapshot())
+        # Schema statements run on their own; the clear and every load share one write session.
+        load_sessions = driver.sessions_opened - len(neo4j_adapter.CONSTRAINTS) - len(
+            neo4j_adapter.INDEXES)
+        self.assertEqual(load_sessions, 1)
+        self.assertEqual(driver.sessions_opened, driver.sessions_closed)
+
     def test_lifecycle_closes_driver_once(self):
         driver = FakeDriver()
         with Neo4jStore(driver=driver) as store:
@@ -721,3 +730,31 @@ class MaxAccountsTests(unittest.TestCase):
         for bad in (0, -5):
             with self.assertRaises(ValueError):
                 export.build_graph_json(snap, max_accounts=bad)
+
+
+@unittest.skipUnless(LIVE_URI, "set NEO4J_TEST_URI to run against a live Neo4j")
+class LiveAtomicIngestTests(unittest.TestCase):
+    def test_failed_load_rolls_back_the_clear(self):
+        import neo4j
+        from neo4j import GraphDatabase
+        driver = GraphDatabase.driver(LIVE_URI, auth=(
+            os.environ.get("NEO4J_TEST_USER", "neo4j"), os.environ["NEO4J_TEST_PASSWORD"]))
+        store = Neo4jStore(driver=driver)
+        try:
+            with RelateStore(DEMO) as source:
+                snapshot = source.snapshot()
+            store.ingest(snapshot)
+            before = store.read("MATCH (a:Account) RETURN count(a) AS n")[0]["n"]
+            with self.assertRaises(neo4j.exceptions.CypherSyntaxError):
+                store.write_all([
+                    (neo4j_adapter.CLEAR_GRAPH, {"labels": list(neo4j_adapter.GRAPH_LABELS)}),
+                    ("CREATE (:Account {id: 'synthetic-x'})", {}),
+                    ("THIS IS NOT CYPHER", {}),
+                ])
+            after = store.read("MATCH (a:Account) RETURN count(a) AS n")[0]["n"]
+            self.assertEqual(before, 2000)
+            self.assertEqual(after, 2000)
+            self.assertEqual(
+                store.read("MATCH (a:Account {id: 'synthetic-x'}) RETURN count(a) AS n")[0]["n"], 0)
+        finally:
+            store.close()

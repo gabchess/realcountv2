@@ -174,44 +174,52 @@ class Neo4jStore(StoreLifecycle):
     def write(self, cypher: str, /, **params: Any) -> list[dict[str, Any]]:
         return self._run("write", cypher, params)
 
+    def write_all(self, statements: list[tuple[str, dict[str, Any]]]) -> None:
+        """Run several writes in one transaction, so they all commit or none do."""
+        self._check_open()
+
+        def work(tx):
+            for cypher, params in statements:
+                list(tx.run(cypher, params))
+
+        with self._session() as session:
+            session.execute_write(work)
+
     def ensure_schema(self) -> None:
         for _, statement in CONSTRAINTS:
             self.write(statement)
         for statement in INDEXES:
             self.write(statement)
 
-    def clear(self) -> None:
-        """Delete the RealCount graph: the labels this adapter loads, and their relationships."""
-        self.write(CLEAR_GRAPH, labels=list(GRAPH_LABELS))
-
     def ingest(self, snapshot: GraphSnapshot, *, replace: bool = True) -> dict[str, int]:
-        """Load a synthetic snapshot with MERGE.
+        """Load a synthetic snapshot with MERGE, in one transaction.
 
-        By default the previous RealCount graph is cleared first, so loading a smaller
-        snapshot leaves no stale accounts or edges. With replace=False the snapshot is
-        merged into the stored graph instead.
+        By default the previous RealCount graph is cleared first, in the same transaction,
+        so loading a smaller snapshot leaves no stale accounts or edges, and a failed load
+        rolls back to the previous graph. With replace=False the snapshot is merged into
+        the stored graph instead.
         """
         snapshot.require_synthetic()
         self.ensure_schema()
+        statements: list[tuple[str, dict[str, Any]]] = []
         if replace:
-            self.clear()
+            statements.append((CLEAR_GRAPH, {"labels": list(GRAPH_LABELS)}))
         if snapshot.owner_id:
-            self.write(MERGE_OWNER, owner_id=snapshot.owner_id)
+            statements.append((MERGE_OWNER, {"owner_id": snapshot.owner_id}))
         accounts = [{"id": a.id, "tier": a.tier, "engaged": a.engaged, "mutual": a.mutual,
                      "verified": a.verified, "protected": a.protected,
                      "activity_status": a.activity_status} for a in snapshot.accounts]
-        for batch in _batches(accounts):
-            self.write(MERGE_ACCOUNTS, rows=batch)
-        for batch in _batches([{"id": p} for p in snapshot.posts]):
-            self.write(MERGE_POSTS, rows=batch)
-        for batch in _batches([{"id": r.id, "size": r.size, "pair_count": r.pair_count}
-                               for r in snapshot.rings]):
-            self.write(MERGE_RINGS, rows=batch)
+        statements += [(MERGE_ACCOUNTS, {"rows": b}) for b in _batches(accounts)]
+        statements += [(MERGE_POSTS, {"rows": b})
+                       for b in _batches([{"id": p} for p in snapshot.posts])]
+        statements += [(MERGE_RINGS, {"rows": b}) for b in _batches(
+            [{"id": r.id, "size": r.size, "pair_count": r.pair_count} for r in snapshot.rings])]
         codes = sorted({code for a in snapshot.accounts for code in a.protected_by})
         if codes:
-            self.write(MERGE_RULES, rows=[{"code": c} for c in codes])
-            self.write(MERGE_PROTECTED_BY, rows=[{"source": a.id, "target": c}
-                                                 for a in snapshot.accounts for c in a.protected_by])
+            statements.append((MERGE_RULES, {"rows": [{"code": c} for c in codes]}))
+            statements.append((MERGE_PROTECTED_BY, {"rows": [
+                {"source": a.id, "target": c}
+                for a in snapshot.accounts for c in a.protected_by]}))
 
         by_family: dict[str, list[Edge]] = {}
         for edge in snapshot.feature_edges:
@@ -219,24 +227,22 @@ class Neo4jStore(StoreLifecycle):
         keys = {(f.family, f.key) for f in snapshot.features}
         for relation, label, key in FEATURE_FAMILIES:
             node_stmt, edge_stmt = feature_merge(relation, label, key)
-            for batch in _batches([{"key": k} for fam, k in sorted(keys) if fam == label]):
-                self.write(node_stmt, rows=batch)
+            statements += [(node_stmt, {"rows": b}) for b in _batches(
+                [{"key": k} for fam, k in sorted(keys) if fam == label])]
             prefix = f"{label}:"
             rows = [{"source": e.source, "key": e.target[len(prefix):]}
                     for e in by_family.get(relation, ())]
-            for batch in _batches(rows):
-                self.write(edge_stmt, rows=batch)
+            statements += [(edge_stmt, {"rows": b}) for b in _batches(rows)]
 
         for statement, edges in ((MERGE_LOOKS_LIKE, snapshot.looks_like),
                                  (MERGE_MEMBERSHIPS, snapshot.memberships),
                                  (MERGE_ENGAGED, snapshot.engaged)):
-            for batch in _batches(_edge_rows(edges)):
-                self.write(statement, rows=batch)
+            statements += [(statement, {"rows": b}) for b in _batches(_edge_rows(edges))]
         to_owner = [e for e in snapshot.follows if e.target == snapshot.owner_id]
         from_owner = [e for e in snapshot.follows if e.source == snapshot.owner_id]
         for statement, edges in ((MERGE_FOLLOWS_OWNER, to_owner), (MERGE_OWNER_FOLLOWS, from_owner)):
-            for batch in _batches(_edge_rows(edges)):
-                self.write(statement, rows=batch)
+            statements += [(statement, {"rows": b}) for b in _batches(_edge_rows(edges))]
+        self.write_all(statements)
         return {
             "accounts": len(snapshot.accounts),
             "looks_like": len(snapshot.looks_like),
