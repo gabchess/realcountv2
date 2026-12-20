@@ -1,4 +1,4 @@
-// Entry point: load the static snapshots, render, and wire the rule toggles and the upload.
+// Entry point: load the static snapshots, render, and wire the rule toggles, graph ledger and upload.
 import { reveal } from "./reveal.js";
 import { draw } from "./unit-chart.js";
 import { fmt, shortDate } from "./format.js";
@@ -7,10 +7,13 @@ import { barList, bind, classLegend, runLog } from "./views.js";
 import { followingBuckets, followingCandidateCount, unfollowLog } from "./following.js";
 import { scoreRows, summarize } from "./audit.js";
 import { toSnapshot } from "./upload.js";
+import { renderGraphLedger } from "./graph-ledger.js";
 
 const DATA = new URL("../data/", import.meta.url);
 const $ = (sel) => document.querySelector(sel);
 const STATES = ["loading", "empty", "running", "done", "stopped"];
+let currentClasses = null;
+let cleanPreview = false;
 
 async function load(name) {
   const res = await fetch(new URL(name, DATA));
@@ -21,6 +24,7 @@ async function load(name) {
 function renderAudit(s, rules, source) {
   const c = classes(s);
   const l = ledger(s);
+  currentClasses = c;
   bind(document, {
     ...classLegend(c, s.total_audited), total: fmt(s.total_audited), flagged: fmt(l.flagged),
     notFlaggedTotal: fmt(l.notFlagged), approved: fmt(l.approved), kept: fmt(l.kept), guarded: fmt(l.guarded),
@@ -32,7 +36,7 @@ function renderAudit(s, rules, source) {
   canvas.setAttribute("aria-label", fmt(s.total_audited) + " followers: " + fmt(c.notFlagged) + " not flagged, "
     + fmt(c.inactiveOnly) + " inactive 60+ days only, " + fmt(c.bot) + " likely bots");
   reveal({ digits: $("#count"), status: $("#count-status"), from: s.total_audited, to: s.not_flagged,
-    onFrame: (lit) => draw(canvas, c, { lit }) });
+    onFrame: (lit) => draw(canvas, c, { lit, cleanPreview }) });
   barList($("#recency"), recencyRows(s));
   barList($("#flags"), flagRows(s, rules));
   syncRules(s);
@@ -40,7 +44,27 @@ function renderAudit(s, rules, source) {
     t.setAttribute("aria-pressed", String(t.getAttribute("aria-pressed") !== "true"));
     syncRules(s);
   }; });
-  window.onresize = () => draw(canvas, c);
+  window.onresize = () => draw(canvas, c, { lit: 1, cleanPreview });
+}
+
+function wireCensusPreview() {
+  const btnBefore = $("#btn-before");
+  const btnClean = $("#btn-clean");
+  const note = $("#units-note");
+  if (!btnBefore || !btnClean) return;
+  const setMode = (isClean) => {
+    cleanPreview = isClean;
+    btnBefore.setAttribute("aria-pressed", String(!isClean));
+    btnClean.setAttribute("aria-pressed", String(isClean));
+    if (note) {
+      note.textContent = isClean
+        ? "Clean census preview: flagged ticks faded; scores are heuristics."
+        : "One tick per follower. Scores are heuristics.";
+    }
+    if (currentClasses) draw($("#units"), currentClasses, { lit: 1, cleanPreview });
+  };
+  btnBefore.addEventListener("click", () => setMode(false));
+  btnClean.addEventListener("click", () => setMode(true));
 }
 
 function syncRules(s) {
@@ -138,10 +162,12 @@ async function main() {
   if (state === "loading") return;
   try {
     const [snapshot, run, rules] = await Promise.all([load("snapshot.json"), load("run.json"), load("rules.json")]);
-    // The Following section loads on its own, so a missing Following file never blanks the Followers demo.
+    // The Following section and Graph Ledger load on their own, so missing optional files never blank the Followers demo.
     const following = Promise.all([load("following-snapshot.json"), load("following-run.json")]).catch(() => null);
+    const graphPromise = load("graph.json").catch(() => null);
     if (state === "empty") { document.body.dataset.state = "empty"; return; }
     renderAudit(snapshot, rules, "Sample: my audit, aggregate counts");
+    wireCensusPreview();
     renderRun(run, state);
     const followingData = await following;
     const section = $("#following");
@@ -149,6 +175,12 @@ async function main() {
     else if (section) section.hidden = true;
     wireUpload(rules, snapshot);
     document.body.dataset.state = "ready";
+    // The optional Graph Ledger renders when graph.json arrives and never holds up the dashboard.
+    const graphSection = $("#graph-ledger");
+    graphPromise.then((graphData) => {
+      if (graphData && graphSection) renderGraphLedger(graphSection, graphData);
+      else if (graphSection) graphSection.hidden = true;
+    });
   } catch (e) {
     document.body.dataset.state = "empty";
     $("#empty-reason").textContent = "The snapshot did not load.";

@@ -42,3 +42,4 @@ state.sqlite
 state.sqlite-wal
 state.sqlite-shm
 .run-sync
+.run.lock

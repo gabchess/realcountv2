@@ -5,6 +5,7 @@
   "description": "Static RealCount demo served at /realcount/. No dependencies, no build.",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "ds:validate": "node scripts/ds-validate.mjs",
     "serve": "python3 -m http.server 4173"
   },
   "engines": {

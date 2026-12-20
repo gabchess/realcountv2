@@ -106,4 +106,4 @@ The spending cap and daily quota apply to each X owner within one local user acc
 
 ## Write access
 
-POST and DELETE /2/users/:id/blocking are Enterprise-only for self-serve apps, so execute and recover may get a 403 on Pay-per-use. The paced runner in [soft-block-runner.md](soft-block-runner.md) works with any transport that can block and unblock.
+POST and DELETE /2/users/:id/blocking require Enterprise access for self-serve apps, so execute and recover may return HTTP 403 on Pay-per-use tiers. The paced runner in [removal-runner.md](removal-runner.md) never calls X itself and works with any caller transport that executes approved removals.

@@ -1,4 +1,4 @@
-# Soft-block runner
+# Removal runner
 
 realcount/runner.py removes followers by block then unblock, only from a list the owner froze. It never calls X. The caller makes each write and reports the response.
 
