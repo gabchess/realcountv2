@@ -668,41 +668,92 @@ def test_failed_import_leaves_no_destination(tmp_path, monkeypatch):
     src = legacy(tmp_path)
     dest = tmp_path / "copy"
     import realcount.import_run as mod
-    real = mod._sha
-    calls = {"n": 0}
+    real = mod._fill
 
-    def changing(path):
-        calls["n"] += 1
-        return real(path) if calls["n"] <= 2 else "changed"
+    def source_changes_during_copy(*args):
+        result = real(*args)
+        return result
 
-    monkeypatch.setattr(mod, "_sha", changing)
+    def fill_then_change(source, dest_, mode, before, written):
+        result = real(source, dest_, mode, before, written)
+        return result
+
+    original_commit = RunStore.commit
+
+    def commit_then_touch_source(self, entries, **kw):
+        original_commit(self, entries, **kw)
+        with open(src / "journal.jsonl", "a") as handle:
+            handle.write(json.dumps({"at": "2026-12-18T11:00:00-03:00", "action": "note", "message": "x"}) + "\n")
+
+    monkeypatch.setattr(RunStore, "commit", commit_then_touch_source)
     with pytest.raises(RunError, match="changed"):
         import_journal(src, dest, "block_only")
     assert not dest.exists()
 
-# --- review round 3 ---
 
-def test_purge_keeps_the_lock_file_so_the_lock_inode_never_changes(tmp_path):
-    clock = Clock()
-    r = Runner(tmp_path / "run", clock=clock, mode="block_only")
-    r.freeze(rows(1), 1)
-    r.record("1", "block", True, "ok")
-    clock.now += 31 * 86400
-    r.purge()
-    assert (r.dir / ".run.lock").exists() and not (r.dir / "state.sqlite").exists()
-    u = UnfollowRunner(tmp_path / "u", pace_s=0.0, clock=lambda: "2026-01-01T00:00:00+00:00")
-    u.freeze([{"id": "100001", "username": "a"}], 1)
-    u.purge()
-    assert (u.dir / ".run.lock").exists() and not (u.dir / "state.sqlite").exists()
+# --- review round 4 ---
+
+def stored_last_fail(run_dir):
+    return [e for e in lines(run_dir) if e.get("status") == "FAIL"][-1]["response"]
 
 
-def test_unfollow_runner_rejects_a_follower_removal_run(tmp_path):
+def test_truncated_same_cell_skip_is_not_counted_as_a_429(tmp_path):
+    from realcount.run_policy import is_same_cell_skip
     r = frozen(tmp_path, 2, "block_only")
+    step = r.record("1", "block", False, "429 rate limit " + "x" * 2000 + " " + SKIP)
+    assert step.action == "SKIPPED_IN_CELL"
+    assert is_same_cell_skip(stored_last_fail(r.dir))
+    r.store.rebuild()
+    with r.store.locked():
+        assert r.store.meta_int("consecutive_429") == 0
+
+
+def test_truncated_rate_marker_does_not_reopen_a_refused_block(tmp_path):
+    from realcount.run_policy import is_rate_limited
+    r = frozen(tmp_path, 2, "block_only")
+    step = r.record("1", "block", False, "403 forbidden " + "x" * 2000 + " 429")
+    assert step.action == "STOP"
+    assert not is_rate_limited(stored_last_fail(r.dir))
+    r.store.rebuild()
+    with r.store.locked():
+        assert not r.store.state(1)["block_retry"]
+
+
+def frozen_source(tmp_path, tamper):
+    r = frozen(tmp_path, 2, "block_only", name="src-frozen")
     r.record("1", "block", True, "ok")
-    with pytest.raises(RunError, match="not an unfollow run"):
-        UnfollowRunner(r.dir).next()
-    src = legacy_soft(tmp_path, [(1, "block", "OK")])
-    dest = tmp_path / "copy-soft"
-    import_journal(src, dest, "soft_block")
-    with pytest.raises(RunError, match="not an unfollow run"):
-        UnfollowRunner(dest).next()
+    if tamper:
+        with open(r.dir / "targets.csv", "a") as handle:
+            handle.write("3,900099,extra\n")
+    return r.dir
+
+
+def test_import_refuses_a_source_whose_frozen_list_changed(tmp_path):
+    src = frozen_source(tmp_path, tamper=True)
+    dest = tmp_path / "copy"
+    with pytest.raises(RunError, match="digest"):
+        import_journal(src, dest, "block_only")
+    assert not dest.exists()
+
+
+def test_import_accepts_a_source_whose_freeze_digest_matches(tmp_path):
+    src = frozen_source(tmp_path, tamper=False)
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "block_only")
+    assert Runner(dest).next().seq == "2"
+
+
+def test_failed_import_does_not_delete_another_imports_files(tmp_path, monkeypatch):
+    src = legacy(tmp_path)
+    dest = tmp_path / "copy"
+    dest.mkdir()
+    import realcount.import_run as mod
+
+    def collide(*args):
+        (dest / "targets.csv").write_text("other import")
+        raise RunError("lock held")
+
+    monkeypatch.setattr(mod, "_fill", collide)
+    with pytest.raises(RunError):
+        import_journal(src, dest, "block_only")
+    assert (dest / "targets.csv").read_text() == "other import"

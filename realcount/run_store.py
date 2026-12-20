@@ -75,20 +75,27 @@ class RunLock(OwnerFiles):
 
 
 def journal_response(response: str, limit: int) -> str:
-    """The stored response text. If truncation would cut off a rate-limit or same-cell-skip marker,
-    keep that marker at the end so a replay classifies the failure the same way as the live step."""
-    from .run_policy import is_same_cell_skip, RATE_LIMIT_MARKERS
+    """The stored response text, at most limit characters.
+
+    Replay classifies the stored text, so when truncation would change that classification, the
+    deciding marker is kept at the end: a same-cell skip stays a skip, a refusal stays a refusal,
+    and a rate limit stays retryable."""
+    from .run_policy import HARD_STOP_MARKERS, RATE_LIMIT_MARKERS, Outcome, classify
     text = str(response)
     if len(text) <= limit:
         return text
     head = text[:limit]
-    if is_rate_limited(head) or not is_rate_limited(text):
+    full, kept = classify(text, ok=False), classify(head, ok=False)
+    if full is kept or full not in (Outcome.SKIPPED_IN_CELL, Outcome.HARD_STOP, Outcome.RATE_LIMIT_15M,
+                                    Outcome.DAILY_CAP):
         return head
     low = text.lower()
-    if is_same_cell_skip(text):
+    if full is Outcome.SKIPPED_IN_CELL:
         marker = " skipped already returned a rate-limit error earlier in this cell"
+    elif full is Outcome.HARD_STOP:
+        marker = " " + next(m for m in HARD_STOP_MARKERS if m in low)
     else:
-        marker = " " + next(m for m in RATE_LIMIT_MARKERS if m in low)
+        marker = " " + next((m for m in RATE_LIMIT_MARKERS if m in low), "429")
     return head[:limit - len(marker)] + marker
 
 
