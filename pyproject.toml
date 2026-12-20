@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "realcount"
 version = "0.1.0"
-description = "Follower audit for X: heuristic scoring and an approval-gated, journaled soft-block runner"
+description = "Follower audit for X: heuristic scoring, graph clustering, and an approval-gated, journaled removal runner"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

@@ -10,6 +10,7 @@
   --c-paper-grey: #8a918c;
   --c-paper-rule: rgba(13, 15, 18, 0.16);
   --c-paper-unlit: rgba(13, 15, 18, 0.08);
+  --c-print-paper: #fff;
 
   --bg: var(--c-paper);
   --raised: var(--c-paper-raised);

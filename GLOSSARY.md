@@ -1,0 +1,26 @@
+# Glossary
+
+- **Follower audit.** A read-only pass over a follower list that scores each account and counts who is flagged, without changing anything on X.
+- **Signal.** One heuristic observation about an account, such as a long gap since its last post, a default avatar or a follow-farm ratio.
+- **Dimension.** The group a signal belongs to: activity, avatar, bio, handle, follow counts or account age.
+- **Flagged.** An account with at least one signal.
+- **Likely bot.** A flagged account whose signals span two or more dimensions at once. It is a heuristic label, never a confirmed finding.
+- **Not flagged.** An account with no signals.
+- **Dormant.** An account whose only signals are about activity, such as no recent post.
+- **Tier.** The class the scorer gives each account: healthy, dormant, low signal, ring or protected.
+- **Protected.** A mutual, verified or otherwise guarded account that the removal gate refuses, including an account whose guard fields are unknown.
+- **Guard fields.** The mutual, verified and protected columns that must be observed and false before an account can enter an approved list.
+- **Look-alike pair.** Two followers that share features from at least two families, such as avatar, creation week, follow wave, handle shape or bio template.
+- **LOOKS_LIKE.** The stored edge between the two accounts of a look-alike pair. Follower lists give no follower-to-follower follows, so groups are found on these look-alike and shared-feature links.
+- **Ring.** A look-alike group of at least five accounts found as a biconnected block of look-alike pairs.
+- **Approved removal list.** The list the owner reviews and freezes by typing its exact count. Nothing is removed outside it.
+- **Frozen list.** An approved list after the freeze step, which records its digest so later changes are refused.
+- **Journal.** The append-only log of every write the removal run makes and its outcome.
+- **Paced run.** A removal run that waits between steps and stops on errors, rate limits, locks or challenges.
+- **Lane.** One of the two separate cleanups: followers of the owner, and accounts the owner follows that have been inactive for more than 30 days.
+- **Clean census.** The followers not flagged, plus the flagged followers the owner chose to keep.
+- **Graph store.** The embedded Relate 1.4 database, queried in Cypher, that holds the synthetic demo graph.
+- **Synthetic store.** The bundled demo graph of 2,000 fictional followers, generated from a fixed seed.
+- **Public JSON.** Any JSON file the demo publishes. It must pass the leak check, which refuses unmasked handles, account ids and local paths.
+- **Leak check.** The check that a public JSON file carries no unmasked handle, account id or local path.
+- **Zero-build demo.** The static demo at /realcount/, written in plain HTML, CSS and ES modules, with no framework and no build step.

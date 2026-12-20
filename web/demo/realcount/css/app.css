@@ -100,7 +100,7 @@ html.nojs .toggles, html.nojs .actions, html.nojs #run-progress { display: none;
   .hide-sm { display: none; }
   .masthead .link { margin-left: 0; }
 }
-@media print { .toggles, .actions, .live, .skip, #run-progress { display: none; } html { background: #fff; } }
+@media print { .toggles, .actions, .live, .skip, #run-progress { display: none; } html { background: var(--c-print-paper); } }
 
 .stack-list { margin: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s-8); }
 .stack-list div { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: var(--s-3); padding: var(--s-2) 0; border-top: 1px solid var(--rule); }

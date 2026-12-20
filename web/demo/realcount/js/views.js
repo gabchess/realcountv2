@@ -30,7 +30,7 @@ export function runLog(el, run) {
   }
   el.replaceChildren(...run.recent.map((s) => {
     const tr = document.createElement("tr");
-    for (const [text, cls] of [[String(s.seq), "num"], [s.handle_masked, "num"], [s.wait_s + " s", "num r"],
+    for (const [text, cls] of [[String(s.seq), "num"], [s.handle_masked, "num"], ["Followers", ""],
       [s.done_at_brt + " BRT", "num hide-sm"], [RESULT[s.result] || s.result, "result-" + s.result]]) {
       const td = document.createElement("td");
       td.className = cls;

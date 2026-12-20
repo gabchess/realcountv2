@@ -47,7 +47,7 @@ export function stoppedDetail(run) {
   const stillBlocked = run.blocked_not_unblocked || 0;
   const needsCheck = (run.recent || []).some((s) => s.result === "check_needed");
   if (!stillBlocked && !needsCheck) return "Every account on the list is finished.";
-  if (!stillBlocked) return "Some accounts need a check: an unblock did not finish.";
-  return stillBlocked === 1 ? "1 account is still blocked and must be unblocked."
-    : stillBlocked.toLocaleString("en-US") + " accounts are still blocked and must be unblocked.";
+  if (!stillBlocked) return "Some accounts need a manual check before resuming.";
+  return stillBlocked === 1 ? "1 account did not finish cleanly and needs a manual check."
+    : stillBlocked.toLocaleString("en-US") + " accounts did not finish cleanly and need a manual check.";
 }

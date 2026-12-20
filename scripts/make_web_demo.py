@@ -106,15 +106,29 @@ def outputs() -> dict[Path, str]:
             DATA / "sample-followers.csv": sample_csv(), FIXTURE: dump(parity_fixture())}
 
 
+PUBLIC_WITH_OWNER = ("snapshot.json", "following-snapshot.json")
+PUBLIC_MASKED = ("run.json", "following-run.json")
+
+
+def check_public(data: Path) -> list[str]:
+    """Names of the committed demo JSON files that fail the public leak check."""
+    leaks = []
+    for name in PUBLIC_WITH_OWNER + PUBLIC_MASKED:
+        payload = json.loads((data / name).read_text())
+        try:
+            export.assert_public(payload, payload["owner_handle"] if name in PUBLIC_WITH_OWNER else None)
+        except export.LeakError:
+            leaks.append(name)
+    return leaks
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    snapshot = json.loads((DATA / "snapshot.json").read_text())
-    export.assert_public(snapshot, snapshot["owner_handle"])
-    fsnap = json.loads((DATA / "following-snapshot.json").read_text())
-    export.assert_public(fsnap, fsnap["owner_handle"])
-    export.assert_public(json.loads((DATA / "following-run.json").read_text()))
+    if leaks := check_public(DATA):
+        print("leak check failed: " + ", ".join(leaks), file=sys.stderr)
+        return 1
     stale = []
     for path, text in outputs().items():
         if args.check:
