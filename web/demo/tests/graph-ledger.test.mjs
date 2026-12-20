@@ -97,3 +97,32 @@ test("a slow graph.json never delays the Following lane, upload wiring or the re
   assert.ok(ready > 0 && graphRender > ready, "graph ledger should render after the dashboard is ready");
   assert.ok(src.indexOf("wireUpload(rules, snapshot)") < ready);
 });
+
+test("sections hidden by script stay collapsed even when a class sets display", () => {
+  const css = (text("../realcount/css/app.css") + "\n" + text("../realcount/css/tokens.css")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const html = text("../realcount/index.html");
+  const main = text("../realcount/js/main.js");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({
+    selectors: sel.split(",").map((x) => x.trim()),
+    display: (body.match(/(?:^|;)\s*display\s*:\s*([^;!]+)/) || [])[1]?.trim(),
+  }));
+  const byId = (id) => {
+    const el = html.match(new RegExp("<(\\w+)[^>]*\\sid=\"" + id + "\"[^>]*>"));
+    assert.ok(el, "missing element #" + id);
+    return el[0];
+  };
+  const targets = new Set([...html.matchAll(/<(\w+)([^>]*\shidden(?=[\s>=])[^>]*)>/g)].map(([tag]) => tag));
+  for (const [, id] of main.matchAll(/\$\("#([\w-]+)"\)\.hidden\s*=/g)) targets.add(byId(id));
+  if (/\bsection\.hidden\s*=/.test(main)) targets.add(byId("following"));
+  if (/\bgraphSection\.hidden\s*=/.test(main)) targets.add(byId("graph-ledger"));
+  assert.ok([...targets].some((tag) => tag.includes('id="graph-ledger"')), "graph panel covered");
+  for (const tag of targets) {
+    const classes = ((tag.match(/\sclass="([^"]*)"/) || [])[1] || "").split(/\s+/).filter(Boolean);
+    const setsDisplay = rules.some((r) => r.display && r.display !== "none"
+      && r.selectors.some((sel) => !sel.includes("[hidden]") && classes.some((c) => new RegExp("\\." + c + "(?![\\w-])").test(sel))));
+    if (!setsDisplay) continue;
+    const collapsed = rules.some((r) => r.display === "none"
+      && r.selectors.some((sel) => sel.includes("[hidden]") && classes.some((c) => sel.includes("." + c))));
+    assert.ok(collapsed, tag + " sets display but has no [hidden] rule with display: none");
+  }
+});
