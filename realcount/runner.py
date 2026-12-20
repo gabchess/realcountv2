@@ -156,10 +156,11 @@ class Runner:
                 t = s.target(head)
                 return Step("unblock", t["seq"], t["id"], t["username"])
         seq = s.meta_int("next_block", 1)
-        total = s.target_count()
+        total = s.max_seq()
         while 0 < seq <= total:
             st = s.state(seq)
-            if st["block_status"] is None or (st["block_status"] == "FAIL" and st["block_retry"]):
+            if s.target(seq) is not None and (
+                    st["block_status"] is None or (st["block_status"] == "FAIL" and st["block_retry"])):
                 t = s.target(seq)
                 return Step("block", t["seq"], t["id"], t["username"])
             seq += 1

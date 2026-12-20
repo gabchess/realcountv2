@@ -81,10 +81,14 @@ class RunLock(OwnerFiles):
         self.check()
         with self.lock.open("a+b") as handle:
             os.chmod(self.lock, 0o600)
+            if handle.tell() == 0:
+                handle.write(b"0")
+                handle.flush()
             if os.name == "nt":
                 import msvcrt
                 import time
                 while True:
+                    handle.seek(0)  # lock the same byte as OwnerFiles.locked()
                     try:
                         msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
                         break
@@ -94,7 +98,12 @@ class RunLock(OwnerFiles):
                 import fcntl
                 fcntl.flock(handle, fcntl.LOCK_EX)
             self.check()
-            yield
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def journal_response(response: str, limit: int) -> str:
@@ -251,6 +260,10 @@ class RunStore:
     def target_count(self) -> int:
         return self.meta_int("targets")
 
+    def max_seq(self) -> int:
+        """Highest seq in the list; equals the count unless an imported list has gaps."""
+        return self.meta_int("max_seq", self.target_count())
+
     def target(self, seq) -> dict | None:
         try:
             seq = int(seq)
@@ -328,6 +341,7 @@ class RunStore:
         self.db.executemany("INSERT INTO targets VALUES (?,?,?,?)", rows)
         self.db.executemany("INSERT INTO target_state (seq) VALUES (?)", [(r[0],) for r in rows])
         self.set_meta("targets", len(rows))
+        self.set_meta("max_seq", max((r[0] for r in rows), default=0))
         targets = self.path(TARGETS)
         self.set_meta("targets_sha256", self.digest() if targets.exists() else None)
         self.set_meta("next_block", 1 if rows else 0)
@@ -454,8 +468,8 @@ class RunStore:
 
     def _advance_cursor(self, key: str, still_open) -> None:
         """Move the cursor past finished targets so planning starts at the next open one."""
-        seq, total = self.meta_int(key, 1), self.target_count()
-        while 0 < seq <= total and not still_open(self.state(seq)):
+        seq, total = self.meta_int(key, 1), self.max_seq()
+        while 0 < seq <= total and (self.target(seq) is None or not still_open(self.state(seq))):
             seq += 1
         self.set_meta(key, seq)
 

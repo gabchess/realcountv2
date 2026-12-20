@@ -179,9 +179,9 @@ class UnfollowRunner:
         """The first target in seq order with no recorded unfollow, by primary-key lookups."""
         s_ = self.store
         seq = s_.meta_int("next_block", 1)
-        total = s_.target_count()
+        total = s_.max_seq()
         while 0 < seq <= total:
-            if s_.state(seq)["block_status"] is None:
+            if s_.target(seq) is not None and s_.state(seq)["block_status"] is None:
                 return s_.target(seq)
             seq += 1
             s_.db.execute("BEGIN IMMEDIATE")

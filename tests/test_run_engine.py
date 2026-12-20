@@ -875,18 +875,62 @@ def _stop_proc(run_dir):
     Runner(run_dir).stop("operator")
 
 
-def test_import_refuses_noncontiguous_sequence_numbers(tmp_path):
+def test_import_accepts_gaps_in_canonical_sequence_numbers(tmp_path):
     src = legacy(tmp_path)
-    (src / "targets.csv").write_text("seq,id,username,reason\n2,800002,b,x\n3,800003,c,x\n")
+    (src / "targets.csv").write_text("seq,id,username,reason\n2,800002,b,x\n5,800005,c,x\n")
+    dest = tmp_path / "copy"
+    import_journal(src, dest, "block_only")
+    r = Runner(dest)
+    assert (r.next().action, r.next().seq) == ("block", "2")
+    step = r.record("2", "block", True, "ok")
+    assert (step.action, step.seq) == ("block", "5")
+    assert r.record("5", "block", True, "ok").action == "DONE"
+
+
+@pytest.mark.parametrize("rows", ["03,800003,c,x\n1,800001,a,x\n", "1,800001,a,x\n 2,800002,b,x\n",
+                                 "1,800001,a,x\n1,800002,b,x\n", "0,800001,a,x\n"])
+def test_import_refuses_noncanonical_or_duplicate_sequence_numbers(tmp_path, rows):
+    src = legacy(tmp_path)
+    (src / "targets.csv").write_text("seq,id,username,reason\n" + rows)
     dest = tmp_path / "copy"
     with pytest.raises(RunError, match="sequence"):
         import_journal(src, dest, "block_only")
     assert not dest.exists()
 
 
-def test_import_accepts_reordered_or_padded_sequence_numbers(tmp_path):
-    src = legacy(tmp_path)
-    (src / "targets.csv").write_text("seq,id,username,reason\n03,800003,c,x\n1,800001,a,x\n 2,800002,b,x\n")
-    dest = tmp_path / "copy"
-    import_journal(src, dest, "block_only")
-    assert Runner(dest).next().action == "block"
+def test_windows_blocking_lock_uses_byte_zero(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+    from realcount.run_store import RunLock
+    seen, handles = [], []
+
+    class FakeMsvcrt:
+        LK_NBLCK, LK_UNLCK = 2, 0
+
+        def locking(self, fd, mode, nbytes):
+            seen.append((mode, handles[-1].tell()))
+
+    real_open = Path.open
+
+    def tracking_open(self, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        if self.name == ".run.lock":
+            handles.append(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", tracking_open)
+    monkeypatch.setitem(sys.modules, "msvcrt", FakeMsvcrt())
+    lock = RunLock(tmp_path)
+    lock.lock.touch()  # a lock file left by an earlier operation: opened in append mode at its end
+    import realcount.run_store as store_mod
+
+    class NtOs:  # only run_store sees Windows; pathlib keeps working on this system
+        name = "nt"
+
+        def __getattr__(self, item):
+            return getattr(os, item)
+
+    monkeypatch.setattr(store_mod, "os", NtOs())
+    with lock.locked(blocking=True):
+        pass
+    assert seen == [(FakeMsvcrt.LK_NBLCK, 0), (FakeMsvcrt.LK_UNLCK, 0)]

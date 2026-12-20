@@ -27,19 +27,18 @@ def _snapshot(folder: Path) -> dict[str, str | None]:
 
 
 def _check_sequences(targets: Path) -> None:
-    """The planners look targets up by integer seq 1..N, so an imported list must use each of 1..N once."""
+    """Sequence numbers must be canonical positive integers ("3", not "03" or " 3"), each used once,
+    so raw-text lookups elsewhere match the planner's integer keys. Gaps are allowed."""
     import csv
     try:
         with open(targets, newline="", encoding="utf-8") as handle:
-            seqs = [row.get("seq", "") for row in csv.DictReader(handle)]
+            seqs = [row.get("seq") or "" for row in csv.DictReader(handle)]
     except (UnicodeDecodeError, csv.Error):
         return  # unreadable lists are refused after staging
-    try:
-        numbers = sorted(int(str(q).strip()) for q in seqs)
-    except ValueError:
-        numbers = None
-    if numbers != list(range(1, len(seqs) + 1)):
-        raise RunError("The source targets.csv sequence numbers are not exactly 1..N. Nothing was imported.")
+    ok = all(q.isascii() and q.isdigit() and int(q) >= 1 and q == str(int(q)) for q in seqs)
+    if not ok or len(set(seqs)) != len(seqs):
+        raise RunError("The source targets.csv sequence numbers must be distinct canonical positive integers "
+                       "(no padding or spaces). Nothing was imported.")
 
 
 def _sha(path: Path) -> str:
