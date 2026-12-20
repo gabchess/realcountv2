@@ -23,6 +23,8 @@ import time
 from typing import Callable, Iterable, Mapping
 
 from .runner import PURGE_DAYS, RESPONSE_LIMIT, RunError, STOP, TARGETS, JOURNAL
+from .run_policy import Mode
+from .run_store import RunStore
 from .x_api import LiveError, XError, user_id
 
 FIELDS = ("seq", "id", "username")
@@ -47,15 +49,6 @@ def _write_private(path: Path, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
-    os.chmod(path, 0o600)
-
-
-def _append_private(path: Path, line: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(line + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
     os.chmod(path, 0o600)
 
 
@@ -102,12 +95,15 @@ class UnfollowRunner:
         self.dir = Path(run_dir)
         self.pace_s = float(pace_s)
         self.clock = clock
+        self.store = RunStore(self.dir, serialize=lambda e: json.dumps(e, ensure_ascii=True),
+                              default_mode=Mode.UNFOLLOW)
 
     def _path(self, name: str) -> Path:
         return self.dir / name
 
     def _append(self, entry: dict) -> None:
-        _append_private(self._path(JOURNAL), json.dumps(entry, ensure_ascii=True))
+        with self.store.locked():
+            self.store.commit([entry])
 
     def stopped(self) -> bool:
         return self._path(STOP).exists()
@@ -142,7 +138,9 @@ class UnfollowRunner:
         self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
         _write_private(self._path(TARGETS), text)
-        self._append({"at": self.clock(), "action": "freeze", "count": len(items), "sha256": digest})
+        with self.store.locked():
+            self.store.commit([{"at": self.clock(), "action": "freeze", "count": len(items), "sha256": digest,
+                                "mode": Mode.UNFOLLOW.value}], before=self.store._rebuild_locked)
         return digest
 
     def targets(self) -> list[dict]:
@@ -150,14 +148,13 @@ class UnfollowRunner:
         path = self._path(TARGETS)
         if not path.exists():
             raise RunError("No frozen targets.csv in run folder.")
-        text = path.read_text(encoding="utf-8")
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        frozen = [e for e in self.journal() if e.get("action") == "freeze"]
-        if len(frozen) != 1:
-            raise RunError("Expected exactly one freeze record in journal.jsonl; the list is not approved.")
-        if frozen[0].get("sha256") != digest:
-            raise RunError("targets.csv digest does not match the frozen journal entry.")
-        return list(csv.DictReader(io.StringIO(text)))
+        with self.store.locked():
+            if self.store.meta_int("freeze_count") != 1:
+                raise RunError("Expected exactly one freeze record in journal.jsonl; the list is not approved.")
+            text = path.read_text(encoding="utf-8")
+            if self.store.meta("frozen_sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
+                raise RunError("targets.csv digest does not match the frozen journal entry.")
+            return list(csv.DictReader(io.StringIO(text)))
 
     def journal(self) -> list[dict]:
         path = self._path(JOURNAL)
@@ -172,6 +169,20 @@ class UnfollowRunner:
             if e.get("action") == "unfollow" and e.get("seq") is not None:
                 state[str(e["seq"])] = str(e["status"])
         return state
+
+    def _next_open(self) -> dict | None:
+        """The first target in seq order with no recorded unfollow, by primary-key lookups."""
+        s_ = self.store
+        seq = s_.meta_int("next_block", 1)
+        total = s_.target_count()
+        while 0 < seq <= total:
+            if s_.state(seq)["block_status"] is None:
+                return s_.target(seq)
+            seq += 1
+            s_.db.execute("BEGIN IMMEDIATE")
+            s_.set_meta("next_block", seq)
+            s_.db.execute("COMMIT")
+        return None
 
     def attempts_today(self) -> int:
         """DELETE attempts journaled on the current UTC day: recorded unfollows (OK or FAIL) plus
@@ -188,68 +199,69 @@ class UnfollowRunner:
         return UnfollowStep("STOP", reason=reason)
 
     def next(self) -> UnfollowStep:
-        if self.stopped():
-            reason = self._path(STOP).read_text(encoding="utf-8").strip() or "STOP file present"
-            return UnfollowStep("STOP", reason=reason)
-        completed = self._completed()
-        for target in self.targets():
-            if target["seq"] not in completed:
+        with self.store.locked():
+            if self.stopped():
+                reason = self._path(STOP).read_text(encoding="utf-8").strip() or "STOP file present"
+                return UnfollowStep("STOP", reason=reason)
+            self.targets()
+            target = self._next_open()
+            if target is not None:
                 return UnfollowStep("unfollow", seq=target["seq"], id=target["id"], username=target["username"])
-        return UnfollowStep("DONE")
+            return UnfollowStep("DONE")
 
     def record(self, seq: str, ok: bool, response: str, *, status_code: int | None = None) -> UnfollowStep:
         """Journal one unfollow result and return the next step (auto-stops on 401/403/lock/challenge).
 
         Only the next pending sequence is accepted, and nothing is recorded once STOP exists."""
-        if self.stopped():
-            raise RunError("STOP is present; no further unfollow results are recorded.")
-        targets = self.targets()
-        seq = str(seq)
-        by_seq = {t["seq"]: t for t in targets}
-        if seq not in by_seq:
-            raise RunError(f"Unknown sequence {seq}.")
-        completed = self._completed()
-        if seq in completed:
-            raise RunError(f"Sequence {seq} is already recorded.")
-        expected = next(t["seq"] for t in targets if t["seq"] not in completed)
-        if seq != expected:
-            raise RunError(f"Out of order: expected sequence {expected}, got {seq}.")
-        target = by_seq[seq]
-        entry = {
-            "at": self.clock(),
-            "action": "unfollow",
-            "seq": seq,
-            "id": target["id"],
-            "username": target["username"],
-            "status": "OK" if ok else "FAIL",
-            "response": str(response)[:RESPONSE_LIMIT],
-        }
-        if status_code is not None:
-            entry["http_status"] = status_code
-        self._append(entry)
+        with self.store.locked():
+            if self.stopped():
+                raise RunError("STOP is present; no further unfollow results are recorded.")
+            self.targets()
+            seq = str(seq)
+            target = self.store.target(seq) if seq.isdigit() else None
+            if target is None:
+                raise RunError(f"Unknown sequence {seq}.")
+            if self.store.state(seq)["block_status"] is not None:
+                raise RunError(f"Sequence {seq} is already recorded.")
+            expected_target = self._next_open()
+            expected = expected_target["seq"] if expected_target else None
+            if seq != expected:
+                raise RunError(f"Out of order: expected sequence {expected}, got {seq}.")
+            entry = {
+                "at": self.clock(),
+                "action": "unfollow",
+                "seq": seq,
+                "id": target["id"],
+                "username": target["username"],
+                "status": "OK" if ok else "FAIL",
+                "response": str(response)[:RESPONSE_LIMIT],
+            }
+            if status_code is not None:
+                entry["http_status"] = status_code
+            self.store.commit([entry])
 
-        hard_stop = (not ok) and (
-            status_code in HARD_STOP_STATUSES or _is_hard_stop_text(str(response))
-        )
-        if hard_stop and not self.stopped():
-            self.stop(f"unfollow refused on seq {seq}: {str(response)[:200]}")
-        nxt = self.next()
-        if nxt.action == "unfollow":
-            return UnfollowStep(nxt.action, nxt.seq, nxt.id, nxt.username, nxt.reason, round(self.pace_s, 1))
-        return nxt
+            hard_stop = (not ok) and (
+                status_code in HARD_STOP_STATUSES or _is_hard_stop_text(str(response))
+            )
+            if hard_stop and not self.stopped():
+                self.stop(f"unfollow refused on seq {seq}: {str(response)[:200]}")
+            nxt = self.next()
+            if nxt.action == "unfollow":
+                return UnfollowStep(nxt.action, nxt.seq, nxt.id, nxt.username, nxt.reason, round(self.pace_s, 1))
+            return nxt
 
     def stats(self) -> dict:
-        completed = self._completed()
-        total = len(self.targets()) if self._path(TARGETS).exists() else 0
-        done = sum(1 for v in completed.values() if v == "OK")
-        failed = sum(1 for v in completed.values() if v == "FAIL")
-        return {
-            "targets": total,
-            "done": done,
-            "failed": failed,
-            "remaining": max(0, total - len(completed)),
-            "stopped": self._path(STOP).exists(),
-        }
+        with self.store.locked():
+            total = len(self.targets()) if self._path(TARGETS).exists() else 0
+            done = self.store.meta_int("unfollow_done")
+            failed = self.store.meta_int("unfollow_failed")
+            return {
+                "targets": total,
+                "done": done,
+                "failed": failed,
+                "remaining": max(0, total - done - failed),
+                "stopped": self._path(STOP).exists(),
+            }
 
     def purge(self, days: int = PURGE_DAYS) -> list[str]:
         """Delete run artifacts once the newest journal line is older than days."""

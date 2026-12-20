@@ -67,16 +67,26 @@ def run_freeze(run_dir: RunDir, approved_list: Path,
 
 def _step_exit(step) -> None:
     _emit(step.as_dict())
-    if step.action == "STOP":
-        raise typer.Exit(3)
-    if step.action == "DONE":
-        raise typer.Exit(4)
+    code = {"STOP": 3, "DONE": 4, "DAILY_CAP": 5, "SKIPPED_IN_CELL": 8}.get(step.action)
+    if code:
+        raise typer.Exit(code)
+
+
+def _runner_call(fn):
+    from .run_store import JournalError
+    from .x_api import LiveError
+
+    try:
+        return fn()
+    except (RunError, JournalError, LiveError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
 
 
 @run_app.command("next")
 def run_next(run_dir: RunDir) -> None:
-    """Print the next write to make. Exit 3 when stopped, 4 when done."""
-    _step_exit(Runner(run_dir).next())
+    """Print the next write to make. Exit 3 when stopped, 4 when done, 5 at the 24h daily cap."""
+    _step_exit(_runner_call(lambda: Runner(run_dir).next()))
 
 
 @run_app.command("record")
@@ -86,11 +96,7 @@ def run_record(run_dir: RunDir, seq: str, action: str, status: str, response: st
     if status not in ("OK", "FAIL") or action not in ("block", "unblock"):
         typer.echo("Use block|unblock and OK|FAIL.", err=True)
         raise typer.Exit(2)
-    try:
-        step = Runner(run_dir).record(seq, action, status == "OK", response)
-    except RunError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
+    step = _runner_call(lambda: Runner(run_dir).record(seq, action, status == "OK", response))
     if wait and step.wait_s:
         time.sleep(step.wait_s)
     _step_exit(step)
@@ -98,7 +104,7 @@ def run_record(run_dir: RunDir, seq: str, action: str, status: str, response: st
 
 @run_app.command("stats")
 def run_stats(run_dir: RunDir) -> None:
-    _emit(Runner(run_dir).stats())
+    _emit(_runner_call(lambda: Runner(run_dir).stats()))
 
 
 @run_app.command("stop")
@@ -115,6 +121,24 @@ def run_purge(run_dir: RunDir, days: int = 30) -> None:
     except RunError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
+
+
+@run_app.command("import-journal")
+def run_import_journal(
+    run_dir: RunDir,
+    dest: Annotated[Path, typer.Option("--dest", help="Fresh run folder to create.")],
+    mode: Annotated[str, typer.Option("--mode", help="block_only, soft_block or unfollow.")] = "block_only",
+) -> None:
+    """Copy a legacy run folder into DEST (read-only on RUN_DIR) and build its SQLite state."""
+    from .import_run import import_journal
+    from .run_policy import Mode
+
+    try:
+        chosen = Mode(mode)
+    except ValueError:
+        typer.echo("Use --mode block_only, soft_block or unfollow.", err=True)
+        raise typer.Exit(2) from None
+    _emit(_runner_call(lambda: import_journal(run_dir, dest, chosen)))
 
 
 @export_app.command("web")

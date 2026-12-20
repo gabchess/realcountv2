@@ -62,8 +62,7 @@ def test_out_of_order_records_are_refused(tmp_path):
         runner.record("1", "unblock", True, "ok")
 
 
-@pytest.mark.parametrize("response", ["HTTP 429 Too Many Requests", "403 Forbidden", "401", "account locked",
-                                      "complete the challenge"])
+@pytest.mark.parametrize("response", ["403 Forbidden", "401", "account locked", "complete the challenge"])
 def test_hard_stop_on_refusals(tmp_path, response):
     runner, _ = make(tmp_path)
     step = runner.record("1", "block", False, response)
@@ -173,10 +172,18 @@ def test_an_unrecorded_in_flight_block_blocks_purge(tmp_path):
         runner.purge()
 
 
-def test_cleanup_unblock_after_a_429_stop(tmp_path):
+def test_a_429_backs_off_and_retries_the_same_step(tmp_path):
+    runner, _ = make(tmp_path, n=2)
+    step = runner.record("1", "block", False, "HTTP 429 Too Many Requests")
+    assert (step.action, step.seq) == ("block", "1") and step.wait_s > 0
+    assert not (runner.dir / "STOP").exists()
+    assert runner.record("1", "block", True, "ok").action == "unblock"
+
+
+def test_cleanup_unblock_after_a_403_stop(tmp_path):
     runner, _ = make(tmp_path, n=2)
     runner.record("1", "block", True, "ok")
-    step = runner.record("1", "unblock", False, "HTTP 429 Too Many Requests")
+    step = runner.record("1", "unblock", False, "403 Forbidden")
     assert step.action == "unblock" and step.seq == "1" and "cleanup" in step.reason
     again = runner.record("1", "unblock", False, "timeout")
     assert (again.action, again.seq) == ("unblock", "1")

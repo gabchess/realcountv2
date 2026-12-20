@@ -38,3 +38,7 @@ journal.jsonl
 scored.json
 scored.csv
 followers.json
+state.sqlite
+state.sqlite-wal
+state.sqlite-shm
+.run-sync

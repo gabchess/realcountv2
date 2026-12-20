@@ -1,0 +1,519 @@
+"""Unified run state engine: policy parity with the live run script, locks, rebuild and O(1) steps.
+
+Synthetic data only, in pytest temp folders. Nothing here calls X.
+"""
+from datetime import datetime, timezone
+import json
+import multiprocessing
+import os
+import random
+import shutil
+import sqlite3
+import stat
+
+import pytest
+from typer.testing import CliRunner
+
+from realcount.cli import app
+from realcount.import_run import import_journal
+from realcount.run_policy import Mode, Outcome, classify, retry_after_seconds
+from realcount.run_store import JournalError, RunStore
+from realcount.runner import RunError, Runner
+from realcount.unfollow_runner import UnfollowRunner
+from realcount.x_api import LiveError
+
+GUARDS = {"mutual": "false", "verified": "false", "protected": "false"}
+NOW = 1_800_000_000.0
+
+R429_15M = 'ConnectorError: {"detail":"Rate limit exceeded: the per-user limit of 50 requests per 15 minutes"}'
+R429_24H = 'ConnectorError: {"detail":"Rate limit exceeded: the per-user limit of 500 requests per 24 hours"}'
+SKIP = ('ConnectorError: Skipped "users_id_block" on "x". This connector already returned a rate-limit error '
+        'earlier in this cell')
+GONE = ('{"detail":"One or more parameters to your request was invalid.","errors":[{"message":'
+        '"You cannot block an account that is not active"}]}')
+
+
+class Clock:
+    def __init__(self):
+        self.now = NOW
+
+    def __call__(self):
+        return self.now
+
+
+def rows(n):
+    return [{"id": str(900000 + i), "username": f"acct{i}", **GUARDS} for i in range(n)]
+
+
+def frozen(tmp_path, n=3, mode=None, name="run"):
+    runner = Runner(tmp_path / name, clock=Clock(), rng=random.Random(1), mode=mode)
+    runner.freeze(rows(n), n)
+    return runner
+
+
+def lines(run_dir):
+    return [json.loads(x) for x in (run_dir / "journal.jsonl").read_text().splitlines() if x.strip()]
+
+
+def mode_of(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+# --- policy -----------------------------------------------------------------
+
+@pytest.mark.parametrize("response,status,expected", [
+    ("", 200, Outcome.OK),
+    ("403 Forbidden", None, Outcome.HARD_STOP),
+    ("", 401, Outcome.HARD_STOP),
+    ("complete the challenge", None, Outcome.HARD_STOP),
+    (SKIP, None, Outcome.SKIPPED_IN_CELL),
+    (R429_15M, None, Outcome.RATE_LIMIT_15M),
+    ("", 429, Outcome.RATE_LIMIT_15M),
+    (R429_24H, None, Outcome.DAILY_CAP),
+    ('429 {"limit_window":"24h"}', None, Outcome.DAILY_CAP),
+    ("rate limit, per 24h", None, Outcome.DAILY_CAP),
+    ("429: try again in 7200 seconds", None, Outcome.DAILY_CAP),
+    (GONE, None, Outcome.TARGET_GONE),
+    ("timeout", None, Outcome.TRANSIENT),
+])
+def test_classify(response, status, expected):
+    ok = True if status == 200 else None
+    assert classify(response, status, ok=ok) is expected
+
+
+def test_hard_stop_wins_over_rate_limit_words():
+    assert classify("429 then 403 forbidden") is Outcome.HARD_STOP
+
+
+def test_unfollow_classification_keeps_revoked_as_hard_stop_and_5xx_transient():
+    assert classify("token revoked", 400, mode=Mode.UNFOLLOW) is Outcome.HARD_STOP
+    assert classify("bad gateway", 502, mode=Mode.UNFOLLOW) is Outcome.TRANSIENT
+    assert classify("transport", None, mode=Mode.UNFOLLOW) is Outcome.TRANSIENT
+    assert classify("not found", 404, mode=Mode.UNFOLLOW) is Outcome.TARGET_GONE
+
+
+@pytest.mark.parametrize("response,low,high", [
+    ("429 retry in 120 seconds", 124, 130),
+    ("429 resets at 2027-01-15T08:05:00Z", 5, 1800),
+    ('429 "retry_after": 30', 40, 40),
+    ("429 x-rate-limit-reset: 1800000300", 310, 310),
+    ("429 slow down", 910, 930),
+])
+def test_retry_after_parses_all_four_formats(response, low, high):
+    if "resets at" in response:
+        now = datetime(2027, 1, 15, 8, 0, 0, tzinfo=timezone.utc).timestamp()
+        low, high = 304, 310
+    elif "reset:" in response:
+        now = 1_800_000_000 - 0
+        # reset 1800000300 is 300 s after 1800000000
+    else:
+        now = NOW
+    wait = retry_after_seconds(response, now=now, rng=random.Random(3))
+    assert low <= wait <= high
+
+
+def test_reset_formats_in_the_past_fall_back_to_the_default():
+    wait = retry_after_seconds("429 resets at 2020-01-01T00:00:00Z", now=NOW, rng=random.Random(3))
+    assert 910 <= wait <= 930
+
+
+# --- block_only parity ------------------------------------------------------
+
+def test_block_only_blocks_and_moves_on_with_short_pace(tmp_path):
+    r = frozen(tmp_path, 3, "block_only")
+    assert (r.next().action, r.next().seq) == ("block", "1")
+    step = r.record("1", "block", True, "ok")
+    assert (step.action, step.seq) == ("block", "2") and 11 <= step.wait_s <= 13
+    r.record("2", "block", True, "ok")
+    done = r.record("3", "block", True, "ok")
+    assert done.action == "DONE" and done.exit_code == 4
+    assert r.stats() == {"mode": "block_only", "targets": 3, "done": 3, "soft_blocked": 0, "left_blocked": 3,
+                         "block_failed": 0, "blocked_not_unblocked": 0, "remaining": 0, "stopped": False}
+    assert r.mode is Mode.BLOCK_ONLY
+
+
+def test_target_gone_is_failed_and_the_run_advances(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    step = r.record("1", "block", False, GONE)
+    assert (step.action, step.seq) == ("block", "2")
+    assert r.stats()["block_failed"] == 1 and not (r.dir / "STOP").exists()
+
+
+def test_15m_429_backs_off_and_retries_same_target(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    step = r.record("1", "block", False, R429_15M + ", retry in 60 seconds")
+    assert (step.action, step.seq) == ("block", "1") and 64 <= step.wait_s <= 70
+    notes = [e for e in lines(r.dir) if e["action"] == "note"]
+    assert notes and notes[-1]["message"].startswith("429 backoff ")
+    assert (r.record("1", "block", True, "ok").seq) == "2"
+
+
+def test_daily_cap_exits_5_without_stop(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    step = r.record("1", "block", False, R429_24H + " resets at 2027-01-16T00:00:00Z")
+    assert step.action == "DAILY_CAP" and step.exit_code == 5 and step.step == "block"
+    assert step.reset == "2027-01-16T00:00:00Z"
+    assert not (r.dir / "STOP").exists()
+    assert (r.next().action, r.next().seq) == ("block", "1")  # retryable after the reset
+
+
+def test_same_cell_skip_exits_8_and_does_not_count_toward_429_stop(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    for _ in range(2):
+        assert r.record("1", "block", False, R429_15M).action == "block"
+    skip = r.record("1", "block", False, SKIP)
+    assert skip.action == "SKIPPED_IN_CELL" and skip.exit_code == 8 and skip.seq == "1"
+    third = r.record("1", "block", False, R429_15M)
+    assert third.action == "STOP" and "3 consecutive 429" in third.reason
+    assert (r.dir / "STOP").exists()
+
+
+def test_three_consecutive_429s_stop_but_a_success_resets_the_count(tmp_path):
+    r = frozen(tmp_path, 3, "block_only")
+    r.record("1", "block", False, R429_15M)
+    r.record("1", "block", False, R429_15M)
+    r.record("1", "block", True, "ok")
+    r.record("2", "block", False, R429_15M)
+    assert r.record("2", "block", False, R429_15M).action == "block"
+    assert r.record("2", "block", False, R429_15M).action == "STOP"
+
+
+@pytest.mark.parametrize("response", ["401 Unauthorized", "403 Forbidden", "account suspended", "captcha required"])
+def test_refusals_stop_with_exit_3(tmp_path, response):
+    r = frozen(tmp_path, 2, "block_only")
+    step = r.record("1", "block", False, response)
+    assert step.action == "STOP" and step.exit_code == 3
+    assert r.next().exit_code == 3
+
+
+def test_block_only_refuses_unblock_records(tmp_path):
+    r = frozen(tmp_path, 2, "block_only")
+    r.record("1", "block", True, "ok")
+    with pytest.raises(RunError):
+        r.record("1", "unblock", True, "ok")
+
+
+def test_block_only_purge_treats_left_blocked_as_done(tmp_path):
+    clock = Clock()
+    r = Runner(tmp_path / "run", clock=clock, mode="block_only")
+    r.freeze(rows(1), 1)
+    r.record("1", "block", True, "ok")
+    clock.now += 31 * 86400
+    assert r.purge() == ["targets.csv", "journal.jsonl"]
+    assert not (r.dir / "state.sqlite").exists()
+
+
+# --- soft_block -------------------------------------------------------------
+
+def test_soft_block_429_on_unblock_retries_the_unblock(tmp_path):
+    r = frozen(tmp_path, 2)
+    r.record("1", "block", True, "ok")
+    step = r.record("1", "unblock", False, R429_15M)
+    assert (step.action, step.seq) == ("unblock", "1")
+    assert r.record("1", "unblock", True, "ok").seq == "2"
+
+
+def test_stop_still_hands_out_cleanup_unblock_in_soft_block(tmp_path):
+    r = frozen(tmp_path, 2)
+    r.record("1", "block", True, "ok")
+    r.stop("by hand")
+    step = r.next()
+    assert (step.action, step.seq) == ("unblock", "1") and "cleanup" in step.reason
+    assert r.record("1", "unblock", True, "ok").action == "STOP"
+
+
+def test_soft_block_default_mode_and_stats_shape_unchanged(tmp_path):
+    r = frozen(tmp_path, 2)
+    assert r.mode is Mode.SOFT_BLOCK
+    assert set(r.stats()) == {"targets", "done", "block_failed", "blocked_not_unblocked", "remaining", "stopped"}
+
+
+def test_journal_lines_keep_the_existing_format(tmp_path):
+    r = frozen(tmp_path, 1)
+    r.next()
+    r.record("1", "block", True, "ok")
+    raw = (r.dir / "journal.jsonl").read_text().splitlines()
+    for line in raw:
+        assert line == json.dumps(json.loads(line), sort_keys=True)
+    assert mode_of(r.dir / "journal.jsonl") == 0o600
+    assert [json.loads(x)["action"] for x in raw] == ["freeze", "dispatch", "block", "dispatch"]
+
+
+# --- unfollow ---------------------------------------------------------------
+
+def test_unfollow_runner_uses_the_store_and_keeps_its_journal_format(tmp_path):
+    u = UnfollowRunner(tmp_path / "u", pace_s=0.0)
+    u.freeze([{"id": "100001", "username": "a"}, {"id": "100002", "username": "b"}], 2)
+    assert u.next().seq == "1"
+    u.record("1", False, "not found", status_code=404)
+    assert u.next().seq == "2"
+    u.record("2", True, "unfollowed", status_code=200)
+    assert u.next().action == "DONE"
+    assert u.stats() == {"targets": 2, "done": 1, "failed": 1, "remaining": 0, "stopped": False}
+    raw = (tmp_path / "u" / "journal.jsonl").read_text().splitlines()
+    assert raw[0] == json.dumps(json.loads(raw[0]), ensure_ascii=True)
+    assert (tmp_path / "u" / "state.sqlite").exists()
+
+
+# --- locking ----------------------------------------------------------------
+
+def _hold(run_dir, ready, release):
+    store = RunStore(run_dir)
+    with store.locked():
+        ready.set()
+        release.wait(20)
+
+
+def _try_next(run_dir, out):
+    try:
+        Runner(run_dir).next()
+        out.put("ok")
+    except LiveError as exc:
+        out.put(str(exc))
+
+
+def test_second_process_gets_lock_held(tmp_path):
+    r = frozen(tmp_path, 2)
+    ctx = multiprocessing.get_context("spawn")
+    ready, release, out = ctx.Event(), ctx.Event(), ctx.Queue()
+    holder = ctx.Process(target=_hold, args=(str(r.dir), ready, release))
+    holder.start()
+    assert ready.wait(20)
+    other = ctx.Process(target=_try_next, args=(str(r.dir), out))
+    other.start()
+    other.join(20)
+    release.set()
+    holder.join(20)
+    assert "lock held" in out.get(timeout=5)
+    assert r.next().action == "block"
+
+
+# --- rebuild, torn lines, crashes ------------------------------------------
+
+def dump(run_dir):
+    db = sqlite3.connect(run_dir / "state.sqlite")
+    try:
+        return {t: sorted(db.execute(f"SELECT * FROM {t}").fetchall(), key=repr)
+                for t in ("targets", "target_state", "meta")}
+    finally:
+        db.close()
+
+
+def busy(tmp_path):
+    r = frozen(tmp_path, 4, "block_only")
+    r.next()
+    r.record("1", "block", True, "ok")
+    r.record("2", "block", False, R429_15M)
+    r.record("2", "block", False, SKIP)
+    r.record("2", "block", False, GONE)
+    r.next()
+    return r
+
+
+def test_rebuild_matches_live_state(tmp_path):
+    r = busy(tmp_path)
+    before = dump(r.dir)
+    (r.dir / "state.sqlite").unlink()
+    for suffix in ("-wal", "-shm"):
+        p = r.dir / ("state.sqlite" + suffix)
+        if p.exists():
+            p.unlink()
+    again = Runner(r.dir, mode="block_only")
+    again.stats()
+    assert dump(r.dir) == before
+    assert again.next().seq == "3"
+    again.store.rebuild()
+    assert dump(r.dir) == before
+
+
+def test_state_lost_sync_marker_triggers_rebuild(tmp_path):
+    r = busy(tmp_path)
+    before = dump(r.dir)
+    # Simulate a journal that grew outside the store (for example an older tool appending a line).
+    with open(r.dir / "journal.jsonl", "a") as handle:
+        handle.write(json.dumps({"at": "2027-01-15T00:00:00+00:00", "seq": "3", "id": "900002",
+                                 "username": "acct2", "action": "block", "status": "OK", "response": "ok"}) + "\n")
+    assert Runner(r.dir).next().seq == "4"
+    assert dump(r.dir) != before
+
+
+def test_torn_last_line_is_refused(tmp_path):
+    r = busy(tmp_path)
+    with open(r.dir / "journal.jsonl", "a") as handle:
+        handle.write('{"at": "2027-01-15T00:00:00+00:00", "action": "blo')
+    with pytest.raises(JournalError, match="torn"):
+        Runner(r.dir).next()
+
+
+def test_corrupt_line_is_refused(tmp_path):
+    r = busy(tmp_path)
+    with open(r.dir / "journal.jsonl", "a") as handle:
+        handle.write("not json\n")
+    with pytest.raises(JournalError, match="not valid JSON"):
+        Runner(r.dir).stats()
+
+
+def crash_at(point):
+    def hook(name):
+        if name == point:
+            raise KeyboardInterrupt(point)
+    return hook
+
+
+def _die_at(run_dir, point):
+    runner = Runner(run_dir, mode="block_only")
+    runner.store.fault = lambda name: os._exit(9) if name == point else None
+    runner.record("1", "block", True, "ok")
+
+
+@pytest.mark.parametrize("point", ["after_append", "before_commit"])
+def test_crash_between_append_and_commit_is_repaired_by_replay(tmp_path, point):
+    r = frozen(tmp_path, 3, "block_only")
+    r.next()
+    proc = multiprocessing.get_context("spawn").Process(target=_die_at, args=(str(r.dir), point))
+    proc.start()
+    proc.join(30)
+    assert proc.exitcode == 9
+    # The journal line landed, SQLite never committed it: the next open replays the journal.
+    assert any(e["action"] == "block" and e["seq"] == "1" for e in lines(r.dir))
+    fresh = Runner(r.dir)
+    assert fresh.next().seq == "2"
+    assert fresh.stats()["done"] == 1
+    fresh.store.rebuild()
+    assert Runner(r.dir).stats()["done"] == 1
+
+
+def test_failed_journal_append_rolls_back_sqlite(tmp_path):
+    r = frozen(tmp_path, 3, "block_only")
+    r.next()
+    before = dump(r.dir)
+    journal = r.dir / "journal.jsonl"
+    saved = journal.read_bytes()
+    journal.unlink()
+    journal.mkdir()  # appending now fails
+    with pytest.raises(OSError):
+        r.record("1", "block", True, "ok")
+    journal.rmdir()
+    journal.write_bytes(saved)
+    os.chmod(journal, 0o600)
+    assert dump(r.dir) == before
+    assert r.next().seq == "1"
+
+
+def test_sqlite_uses_wal(tmp_path):
+    r = frozen(tmp_path, 1)
+    db = sqlite3.connect(r.dir / "state.sqlite")
+    assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    db.close()
+
+
+# --- O(1) steps -------------------------------------------------------------
+
+def rows_read(run_dir, call):
+    r = Runner(run_dir)
+    counts = []
+    original = RunStore._open
+
+    def traced(self):
+        original(self)
+        self.db.set_trace_callback(lambda sql: counts.append(sql) if sql.lstrip().upper().startswith("SELECT") else None)
+
+    RunStore._open = traced
+    try:
+        call(r)
+    finally:
+        RunStore._open = original
+    return len(counts)
+
+
+def big_journal(tmp_path, n, name):
+    d = tmp_path / name
+    d.mkdir()
+    import csv, io
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["seq", "id", "username"])
+    for i in range(1, n + 3):
+        w.writerow([i, str(700000 + i), f"acct{i}"])
+    (d / "targets.csv").write_text(buf.getvalue())
+    digest = __import__("hashlib").sha256(buf.getvalue().encode()).hexdigest()
+    with open(d / "journal.jsonl", "w") as handle:
+        handle.write(json.dumps({"at": "2027-01-01T00:00:00+00:00", "action": "freeze", "count": n + 2,
+                                 "sha256": digest, "mode": "block_only"}, sort_keys=True) + "\n")
+        for i in range(1, n + 1):
+            handle.write(json.dumps({"at": "2027-01-01T00:00:00+00:00", "seq": str(i), "id": str(700000 + i),
+                                     "username": f"acct{i}", "action": "block", "status": "OK",
+                                     "response": "ok"}, sort_keys=True) + "\n")
+    return d
+
+
+def test_steps_read_a_constant_number_of_rows_on_a_5000_line_journal(tmp_path):
+    small = big_journal(tmp_path, 50, "small")
+    large = big_journal(tmp_path, 5000, "large")
+    for d in (small, large):
+        Runner(d).stats()  # build state
+        Runner(d).next()   # warm the cursor once
+    for call in (lambda r: r.next(), lambda r: r.stats(), lambda r: r.record(r.next().seq, "block", True, "ok")):
+        assert rows_read(small, call) == rows_read(large, call)
+        assert rows_read(large, call) < 60
+
+
+# --- import-journal ---------------------------------------------------------
+
+def legacy(tmp_path):
+    src = tmp_path / "legacy"
+    src.mkdir()
+    (src / "targets.csv").write_text("seq,id,username,reason\n1,800001,a,x\n2,800002,b,x\n3,800003,c,x\n")
+    entries = [
+        {"at": "2026-12-18T10:00:00-03:00", "seq": "1", "id": "800001", "username": "a", "action": "block",
+         "status": "OK", "response": "ok"},
+        {"at": "2026-12-18T10:00:20-03:00", "seq": "2", "id": "800002", "username": "b", "action": "block",
+         "status": "FAIL", "response": R429_15M},
+        {"at": "2026-12-18T10:00:21-03:00", "action": "note", "message": "429 backoff 900s on seq 2 block"},
+    ]
+    (src / "journal.jsonl").write_text("".join(json.dumps(e) + "\n" for e in entries))
+    return src
+
+
+def snapshot(folder):
+    return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
+
+
+def test_import_journal_reads_source_only_and_builds_state(tmp_path):
+    src = legacy(tmp_path)
+    before = snapshot(src)
+    dest = tmp_path / "copy"
+    result = import_journal(src, dest, "block_only")
+    assert snapshot(src) == before
+    assert result["targets"] == 3 and result["mode"] == "block_only"
+    assert (dest / "journal.jsonl").read_bytes().startswith((src / "journal.jsonl").read_bytes())
+    r = Runner(dest)
+    assert r.mode is Mode.BLOCK_ONLY
+    assert (r.next().action, r.next().seq) == ("block", "2")
+    assert r.stats()["done"] == 1
+    copy = tmp_path / "rebuilt"
+    shutil.copytree(dest, copy)
+    (copy / "state.sqlite").unlink()
+    assert Runner(copy).next().seq == "2"
+
+
+def test_import_journal_cli(tmp_path):
+    src = legacy(tmp_path)
+    dest = tmp_path / "copy"
+    cli = CliRunner()
+    res = cli.invoke(app, ["pipeline", "run", "import-journal", str(src), "--dest", str(dest), "--mode", "block_only"])
+    assert res.exit_code == 0, res.output
+    again = cli.invoke(app, ["pipeline", "run", "import-journal", str(src), "--dest", str(dest)])
+    assert again.exit_code == 1
+
+
+def test_cli_exit_codes_for_daily_cap_and_skip(tmp_path):
+    r = frozen(tmp_path, 3, "block_only")
+    cli = CliRunner()
+    res = cli.invoke(app, ["pipeline", "run", "record", str(r.dir), "1", "block", "FAIL", R429_24H])
+    assert res.exit_code == 5, res.output
+    res = cli.invoke(app, ["pipeline", "run", "record", str(r.dir), "1", "block", "FAIL", SKIP])
+    assert res.exit_code == 8, res.output
+    res = cli.invoke(app, ["pipeline", "run", "record", str(r.dir), "1", "block", "FAIL", "403 Forbidden"])
+    assert res.exit_code == 3
+    assert cli.invoke(app, ["pipeline", "run", "next", str(r.dir)]).exit_code == 3
