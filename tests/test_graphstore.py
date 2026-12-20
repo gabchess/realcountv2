@@ -219,6 +219,22 @@ class Neo4jAdapterTests(unittest.TestCase):
             Neo4jStore(driver=driver).ingest(snap)
         self.assertEqual(driver.calls, [])
 
+    def test_ingest_clears_previous_graph_by_default(self):
+        driver = FakeDriver()
+        Neo4jStore(driver=driver).ingest(tiny_snapshot())
+        queries = [q for q, _ in driver.calls]
+        clear = next(i for i, q in enumerate(queries) if "DETACH DELETE" in q)
+        first_merge = next(i for i, q in enumerate(queries) if "MERGE" in q)
+        self.assertLess(clear, first_merge)
+        labels = [p for q, p in driver.calls if "DETACH DELETE" in q][0]["labels"]
+        self.assertIn("Account", labels)
+        self.assertNotIn("DemoMeta", labels)
+
+    def test_ingest_without_replace_keeps_stored_graph(self):
+        driver = FakeDriver()
+        Neo4jStore(driver=driver).ingest(tiny_snapshot(), replace=False)
+        self.assertFalse(any("DETACH DELETE" in q for q, _ in driver.calls))
+
     def test_lifecycle_closes_driver_once(self):
         driver = FakeDriver()
         with Neo4jStore(driver=driver) as store:
@@ -359,6 +375,46 @@ class GdsTests(unittest.TestCase):
             runner.run()
         self.assertIn("gds.graph.drop", driver.calls[-1][0])
 
+    def test_empty_database_returns_empty_analysis(self):
+        base = gds_handler()
+
+        def handler(query, params):
+            if "gds.graph.project" in query:
+                return [{"projection": None}]
+            return base(query, params)
+        driver = FakeDriver(handler)
+        result = gds.GdsRunner(Neo4jStore(driver=driver)).run()
+        self.assertEqual(result.degree, {})
+        self.assertEqual(result.community, {})
+        queries = [q for q, _ in driver.calls]
+        self.assertFalse(any("gds.wcc" in q or "gds.leiden" in q for q in queries))
+        self.assertIn("gds.graph.drop", queries[-1])
+
+    def test_graph_without_looks_like_edges_skips_leiden(self):
+        base = gds_handler()
+
+        def handler(query, params):
+            if "gds.graph.project" in query:
+                return [{"projection": {"nodeCount": 3, "relationshipCount": 0}}]
+            return base(query, params)
+        driver = FakeDriver(handler)
+        result = gds.GdsRunner(Neo4jStore(driver=driver)).run()
+        self.assertFalse(any("gds.leiden" in q for q, _ in driver.calls))
+        self.assertEqual(len(set(result.community.values())), 3)
+        self.assertIn("gds.graph.drop", driver.calls[-1][0])
+
+    def test_projection_failure_does_not_drop(self):
+        base = gds_handler()
+
+        def handler(query, params):
+            if "gds.graph.project" in query:
+                raise RuntimeError("projection failed")
+            return base(query, params)
+        driver = FakeDriver(handler)
+        with self.assertRaises(RuntimeError):
+            gds.GdsRunner(Neo4jStore(driver=driver)).run()
+        self.assertFalse(any("gds.graph.drop" in q for q, _ in driver.calls))
+
     def test_each_run_uses_its_own_projection_name(self):
         driver = FakeDriver(gds_handler())
         store = Neo4jStore(driver=driver)
@@ -484,6 +540,44 @@ class CliTests(unittest.TestCase):
             os.environ.pop("NEO4J_PASSWORD", None)
             self.assertEqual(cli.main(["analyze"]), 2)
 
+    def test_missing_out_directory_is_a_clean_error(self):
+        import contextlib
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "missing" / "graph.json"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = cli.main(["export", "--database", str(DEMO), "--out", str(out)])
+        self.assertEqual(code, 2)
+        self.assertTrue(err.getvalue().startswith("error: "))
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_driver_errors_are_clean_errors(self):
+        import contextlib
+        import io
+        from neo4j.exceptions import AuthError, ServiceUnavailable
+        for failure in (AuthError("wrong password"), ServiceUnavailable("unreachable"),
+                        ValueError("bad scheme")):
+            err = io.StringIO()
+            with mock.patch.object(cli, "_neo4j", side_effect=failure):
+                with contextlib.redirect_stderr(err):
+                    code = cli.main(["analyze"])
+            self.assertEqual(code, 2, failure)
+            self.assertTrue(err.getvalue().startswith("error: "), failure)
+
+    def test_missing_gds_plugin_gets_a_hint(self):
+        text = cli._message(RuntimeError("There is no procedure with the name gds.wcc.stream"))
+        self.assertIn("Graph Data Science plugin is not installed", text)
+        self.assertEqual(cli._message(RuntimeError("other")), "other")
+
+    def test_driver_errors_absent_without_neo4j(self):
+        result = run_blocked("neo4j", body=(
+            "from realcount.graphstore import cli\n"
+            "print(cli._driver_errors())"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "()")
+
     def test_module_entrypoint(self):
         result = subprocess.run([sys.executable, "-m", "realcount.graphstore", "--help"],
                                 cwd=ROOT, capture_output=True, text=True)
@@ -552,5 +646,76 @@ class LiveNeo4jTests(unittest.TestCase):
         assert_public(payload)
 
 
+    def test_reingest_smaller_snapshot_leaves_no_stale_data(self):
+        from dataclasses import replace as dc_replace
+        try:
+            self.store.ingest(self.source)
+            keep = {a.id for a in self.source.accounts[:100]}
+            smaller = dc_replace(
+                self.source,
+                accounts=tuple(a for a in self.source.accounts if a.id in keep),
+                looks_like=tuple(e for e in self.source.looks_like
+                                 if e.source in keep and e.target in keep),
+                memberships=tuple(e for e in self.source.memberships if e.source in keep),
+                follows=tuple(e for e in self.source.follows
+                              if e.source in keep or e.target in keep),
+                engaged=tuple(e for e in self.source.engaged if e.source in keep),
+                feature_edges=tuple(e for e in self.source.feature_edges if e.source in keep),
+            )
+            self.store.ingest(smaller)
+            loaded = self.store.snapshot()
+            self.assertEqual(len(loaded.accounts), 100)
+            self.assertEqual({a.id for a in loaded.accounts}, keep)
+            self.assertEqual(len(loaded.looks_like), len(smaller.looks_like))
+            payload = export.build_graph_json(loaded, gds.GdsRunner(self.store).run())
+            exported = {n["id"] for n in payload["nodes"] if n["kind"] == "account"}
+            self.assertTrue(exported <= keep)
+            self.assertEqual(payload["sample"]["accounts_total"], 100)
+        finally:
+            self.store.ingest(self.source)
+
+    def test_gds_on_empty_database_and_graph_without_edges(self):
+        try:
+            self.store.write("MATCH (n) DETACH DELETE n")
+            empty = gds.GdsRunner(self.store).run()
+            self.assertEqual(empty.degree, {})
+            self.store.write("UNWIND $ids AS id CREATE (:Account {id: id})",
+                             ids=["synthetic-1", "synthetic-2", "synthetic-3"])
+            no_edges = gds.GdsRunner(self.store).run()
+            self.assertEqual(no_edges.degree, {"synthetic-1": 0, "synthetic-2": 0, "synthetic-3": 0})
+            self.assertEqual(len(set(no_edges.community.values())), 3)
+            self.assertEqual(
+                self.store.read("CALL gds.graph.list() YIELD graphName RETURN graphName"), [])
+        finally:
+            self.store.ingest(self.source)
+
+    def test_live_cli_errors_exit_2(self):
+        import contextlib
+        import io
+        cases = [{"wrong_password": True}, {"NEO4J_URI": "bolt://127.0.0.1:1"},
+                 {"NEO4J_URI": "not-a-uri"}]
+        for override in cases:
+            env = {"NEO4J_URI": LIVE_URI, "NEO4J_PASSWORD": os.environ["NEO4J_TEST_PASSWORD"]}
+            if override.get("wrong_password"):
+                env["NEO4J_PASSWORD"] = "wrong-password"
+            env.update({k: v for k, v in override.items() if k == "NEO4J_URI"})
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, env):
+                with contextlib.redirect_stderr(err):
+                    code = cli.main(["analyze"])
+            self.assertEqual(code, 2, override)
+            self.assertTrue(err.getvalue().startswith("error: "), err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class MaxAccountsTests(unittest.TestCase):
+    def test_rejects_max_accounts_below_one(self):
+        with RelateStore(DEMO) as store:
+            snap = store.snapshot()
+        for bad in (0, -5):
+            with self.assertRaises(ValueError):
+                export.build_graph_json(snap, max_accounts=bad)

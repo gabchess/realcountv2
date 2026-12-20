@@ -187,6 +187,8 @@ def build_graph_json(snapshot: GraphSnapshot, analysis: Analysis | None = None, 
                      max_accounts: int = DEFAULT_MAX_ACCOUNTS, source: str | None = None,
                      generated_from: str | None = None) -> dict[str, Any]:
     snapshot.require_synthetic()
+    if max_accounts < 1:
+        raise ValueError("max_accounts must be at least 1.")
     if analysis is None:
         analysis = analyze((a.id for a in snapshot.accounts),
                            ((e.source, e.target) for e in snapshot.looks_like))

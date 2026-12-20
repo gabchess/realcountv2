@@ -46,6 +46,13 @@ CONSTRAINTS: tuple[tuple[str, str], ...] = (
     ("template_id", "CREATE CONSTRAINT template_id IF NOT EXISTS FOR (n:Template) REQUIRE n.id IS UNIQUE"),
 )
 
+# Labels loaded by ingest. Clearing touches only these, never other data in the database.
+GRAPH_LABELS: tuple[str, ...] = (
+    "Account", "Me", "Post", "Ring", "Rule", "Avatar", "Cohort", "FollowWave", "Pattern", "Template",
+)
+CLEAR_GRAPH = """MATCH (n) WHERE any(label IN labels(n) WHERE label IN $labels)
+DETACH DELETE n"""
+
 INDEXES: tuple[str, ...] = (
     "CREATE INDEX account_tier IF NOT EXISTS FOR (a:Account) ON (a.tier)",
 )
@@ -173,10 +180,21 @@ class Neo4jStore(StoreLifecycle):
         for statement in INDEXES:
             self.write(statement)
 
-    def ingest(self, snapshot: GraphSnapshot) -> dict[str, int]:
-        """Upsert a synthetic snapshot. Safe to run again: every write is a MERGE."""
+    def clear(self) -> None:
+        """Delete the RealCount graph: the labels this adapter loads, and their relationships."""
+        self.write(CLEAR_GRAPH, labels=list(GRAPH_LABELS))
+
+    def ingest(self, snapshot: GraphSnapshot, *, replace: bool = True) -> dict[str, int]:
+        """Load a synthetic snapshot with MERGE.
+
+        By default the previous RealCount graph is cleared first, so loading a smaller
+        snapshot leaves no stale accounts or edges. With replace=False the snapshot is
+        merged into the stored graph instead.
+        """
         snapshot.require_synthetic()
         self.ensure_schema()
+        if replace:
+            self.clear()
         if snapshot.owner_id:
             self.write(MERGE_OWNER, owner_id=snapshot.owner_id)
         accounts = [{"id": a.id, "tier": a.tier, "engaged": a.engaged, "mutual": a.mutual,

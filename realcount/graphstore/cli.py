@@ -58,7 +58,7 @@ def cmd_ingest(args) -> int:
         snapshot = source.snapshot()
     snapshot.require_synthetic()
     with _neo4j() as target:
-        counts = target.ingest(snapshot)
+        counts = target.ingest(snapshot, replace=not args.no_replace)
         clusters = target.clusters()
     print(json.dumps({"ingested": counts,
                       "clusters": {c.id: c.members for c in clusters}}, indent=2))
@@ -100,6 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     ingest = sub.add_parser("ingest", help="copy a synthetic Relate store into Neo4j")
     ingest.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    ingest.add_argument("--no-replace", action="store_true",
+                        help="merge into the stored graph instead of clearing it first")
     ingest.set_defaults(func=cmd_ingest)
 
     run = sub.add_parser("analyze", help="run GDS on the LOOKS_LIKE projection in Neo4j")
@@ -124,9 +126,25 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (GraphStoreError, ImportError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (GraphStoreError, ImportError, ValueError, OSError, *_driver_errors()) as exc:
+        print(f"error: {_message(exc)}", file=sys.stderr)
         return 2
+
+
+def _driver_errors() -> tuple[type[BaseException], ...]:
+    """Neo4j driver errors, or nothing when the optional neo4j driver is not installed."""
+    try:
+        from neo4j.exceptions import DriverError, Neo4jError
+    except ImportError:
+        return ()
+    return (Neo4jError, DriverError)
+
+
+def _message(exc: BaseException) -> str:
+    text = str(exc) or type(exc).__name__
+    if "gds." in text and ("not available" in text or "no procedure" in text.lower()):
+        return f"{text} (the Neo4j Graph Data Science plugin is not installed)"
+    return text
 
 
 if __name__ == "__main__":

@@ -9,7 +9,10 @@ list has no follower-to-follower follows, so communities here are look-alike gro
   gds.leiden      communities with an explicit randomSeed
   gds.degree, gds.pageRank, gds.betweenness   centrality inside the look-alike graph
 
-The projection is dropped in a finally block, including when an algorithm fails.
+The projection is dropped in a finally block, including when projecting or an algorithm
+fails. An empty database (no Account nodes) gives an empty Analysis. A graph with accounts
+but no LOOKS_LIKE edges skips Leiden, which fails inside GDS on an edgeless graph, and gives
+each account its own community, as the offline analysis does.
 
 PageRank scores are GDS raw scores, not normalized to sum to 1: an account with no
 LOOKS_LIKE edge scores 1 - damping = 0.15. The pure-Python analysis normalizes instead,
@@ -70,7 +73,8 @@ class GdsRunner:
 
     def project(self) -> Projection:
         rows = self.store.write(PROJECT, graph_name=self.graph_name)
-        info = rows[0]["projection"] if rows else {}
+        # An empty database returns one row whose projection is null.
+        info = (rows[0].get("projection") if rows else None) or {}
         return Projection(self.graph_name, int(info.get("nodeCount", 0)),
                           int(info.get("relationshipCount", 0)))
 
@@ -78,17 +82,25 @@ class GdsRunner:
         self.store.write(DROP, graph_name=self.graph_name)
 
     def run(self) -> Analysis:
-        self.project()
+        projected = False
         try:
+            projection = self.project()
+            projected = True
+            if projection.node_count == 0:
+                return _empty_analysis()
             name = {"graph_name": self.graph_name}
             wcc = _values(self.store.read(WCC, **name))
             louvain = _values(self.store.read(LOUVAIN, concurrency=1, **name))
-            leiden = _values(self.store.read(LEIDEN, seed=self.seed, concurrency=1, **name))
+            if projection.relationship_count == 0:
+                leiden = {account_id: index for index, account_id in enumerate(sorted(wcc))}
+            else:
+                leiden = _values(self.store.read(LEIDEN, seed=self.seed, concurrency=1, **name))
             degree = _values(self.store.read(DEGREE, **name))
             pagerank = _values(self.store.read(PAGERANK, **name))
             betweenness = _values(self.store.read(BETWEENNESS, **name))
         finally:
-            self.drop()
+            if projected:
+                self.drop()
         return Analysis(
             method="neo4j-gds",
             component=renumber({k: int(v) for k, v in wcc.items()}),
@@ -98,3 +110,8 @@ class GdsRunner:
             pagerank={k: float(v) for k, v in pagerank.items()},
             betweenness={k: float(v) for k, v in betweenness.items()},
         )
+
+
+def _empty_analysis() -> Analysis:
+    return Analysis(method="neo4j-gds", component={}, community={}, louvain={}, degree={},
+                    pagerank={}, betweenness={})
