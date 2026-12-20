@@ -29,7 +29,7 @@ def test_committed_demo_data_passes_the_leak_check():
 
 
 @pytest.mark.parametrize("leak", [{"handle_masked": "@riverstone"}, {"id": "1234567890123"},
-                                  {"note": "/home/someone/runs/r1"}])
+                                  {"note": "/Users/someone/runs/r1"}])
 def test_check_fails_when_run_json_was_edited_by_hand(tmp_path, leak):
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
