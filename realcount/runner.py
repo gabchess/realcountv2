@@ -132,6 +132,8 @@ class Runner:
         s = self.store
         if not self._path(TARGETS).exists():
             return False
+        if s.meta("targets_unreadable") == "1":
+            return False
         freezes = s.meta_int("freeze_count")
         if freezes == 0 and s.meta("imported") == "1":
             return s.meta("frozen_sha256") == s.digest()
@@ -180,13 +182,18 @@ class Runner:
         return []
 
     def _stop_entries(self, reason: str) -> Step:
-        private_write(self._path(STOP), f"{self._now()} {reason}\n")
+        if not self._stopped():
+            private_write(self._path(STOP), f"{self._now()} {reason}\n")
         self.store.commit([{"at": self._now(), "action": "stop", "reason": reason[:300]}])
         return Step("STOP", reason=reason)
 
     def stop(self, reason: str) -> Step:
+        """Pull the kill switch. STOP is written first, so it lands even if the journal cannot be replayed."""
+        self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        private_write(self._path(STOP), f"{self._now()} {reason}\n")
         with self.store.locked():
-            return self._stop_entries(reason)
+            self.store.commit([{"at": self._now(), "action": "stop", "reason": reason[:300]}])
+        return Step("STOP", reason=reason)
 
     def _stop_reason(self) -> str:
         return self._path(STOP).read_text().strip()

@@ -200,6 +200,8 @@ class UnfollowRunner:
     def stop(self, reason: str) -> UnfollowStep:
         self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         _write_private(self._path(STOP), reason.strip() + "\n")
+        self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _write_private(self._path(STOP), reason.strip() + "\n")
         self._append({"at": self.clock(), "action": "stop", "reason": reason[:RESPONSE_LIMIT]})
         return UnfollowStep("STOP", reason=reason)
 

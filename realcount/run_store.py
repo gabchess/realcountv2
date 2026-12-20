@@ -281,6 +281,7 @@ class RunStore:
             self._mark_synced(size)
 
     def _load_targets(self) -> None:
+        self.db.execute("DELETE FROM meta WHERE key='targets_unreadable'")
         rows = []
         try:
             loaded = self.targets()
@@ -289,8 +290,9 @@ class RunStore:
                 rows.append((int(t["seq"]), t.get("id", ""), t.get("username", ""),
                              json.dumps(guards, sort_keys=True)))
         except (ValueError, csv.Error, KeyError, TypeError):
-            # An unreadable list loads as empty; the frozen-list check then stops the run.
+            # An unreadable list loads as empty and is flagged, so no caller mistakes it for a finished run.
             rows = []
+            self.set_meta("targets_unreadable", "1")
         self.db.executemany("INSERT INTO targets VALUES (?,?,?,?)", rows)
         self.db.executemany("INSERT INTO target_state (seq) VALUES (?)", [(r[0],) for r in rows])
         self.set_meta("targets", len(rows))

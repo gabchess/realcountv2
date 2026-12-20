@@ -61,6 +61,8 @@ def import_journal(source: Path | str, dest: Path | str, mode: Mode | str = Mode
     staging = Path(tempfile.mkdtemp(prefix=f".{dest.name}.import-", dir=dest.parent))
     try:
         stats = _fill(source, staging, mode)
+        if stats.pop("unreadable"):
+            raise RunError("The source targets.csv is not a readable target list. Nothing was imported.")
         after = _snapshot(source)
         if before != after:
             raise RunError("The source run folder changed while it was being read. Nothing was imported.")
@@ -94,4 +96,4 @@ def _fill(source: Path, staging: Path, mode: Mode) -> dict:
         store.commit([{"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "action": "import",
                        "mode": mode.value, "sha256": store.digest(), "count": store.target_count()}])
         return {"targets": store.target_count(), "mode": store.mode.value,
-                "journal_lines": store.meta_int("lines")}
+                "journal_lines": store.meta_int("lines"), "unreadable": store.meta("targets_unreadable") == "1"}

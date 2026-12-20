@@ -819,3 +819,28 @@ def test_import_detects_a_stop_file_created_during_the_copy(tmp_path, monkeypatc
     with pytest.raises(RunError, match="changed"):
         import_journal(src, dest, "block_only")
     assert not dest.exists()
+
+
+def test_import_refuses_an_unreadable_target_list(tmp_path):
+    src = legacy(tmp_path)
+    (src / "targets.csv").write_bytes(b"seq,id,username\n1,800001,\xff\n")
+    dest = tmp_path / "copy"
+    with pytest.raises(RunError, match="readable"):
+        import_journal(src, dest, "block_only")
+    assert not dest.exists()
+
+
+def test_kill_switch_is_written_even_when_the_journal_is_torn(tmp_path):
+    r = frozen(tmp_path, 2)
+    with open(r.dir / "journal.jsonl", "a") as handle:
+        handle.write('{"torn')
+    with pytest.raises(JournalError):
+        r.stop("operator")
+    assert (r.dir / "STOP").exists()
+    u = UnfollowRunner(tmp_path / "u", pace_s=0.0)
+    u.freeze([{"id": "100001", "username": "a"}], 1)
+    with open(tmp_path / "u" / "journal.jsonl", "a") as handle:
+        handle.write('{"torn')
+    with pytest.raises(JournalError):
+        u.stop("operator")
+    assert (tmp_path / "u" / "STOP").exists()
