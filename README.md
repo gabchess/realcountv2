@@ -14,7 +14,7 @@ The counts below come from my own account (@gabe_onchain, 17 Dec 2026), which ha
 | 2,565 | Approved removal: the list I froze by hand. |
 | 454 | Flagged, kept: 3,019 minus 2,565 (453 mutual, verified or protected, plus 1 removed in the pre-run test). |
 
-Removal progress: 1,850 / 2,565 (72.1%) as of 20 Dec 2026.
+Removal complete (22 Dec 2026): 2,563 / 2,565 (99.92%) removed, 497 soft-blocked and 2,066 left blocked; 2 skipped, 0 remaining.
 
 ![RealCount v2 architecture: five stages from follower snapshot to Neo4j + Cypher graph evidence, approval gate, and paced removal](docs/assets/realcount-v2-architecture.svg)
 
